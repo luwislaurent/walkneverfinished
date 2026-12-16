@@ -17,7 +17,7 @@
     </a>
 
     <!-- ====================================================================
-         SCHERM 1: LAPTOP / DESKTOP WEERGAVE (CARROUSEL + MINI-PLAYER)
+         SCHERM 1: LAPTOP / DESKTOP WEERGAVE (ONVERANDERD)
          ==================================================================== -->
     <main class="ed3-desktop" id="ed3DesktopView">
       <div class="ed3-top-right-cluster">
@@ -52,36 +52,38 @@
     </main>
 
     <!-- ====================================================================
-         SCHERM 2: GSM / PHONE VIEW (AFSTANDSBEDIENING / LIKED PLAYLIST)
+         SCHERM 2: GSM / PHONE VIEW (iPhone 16 · Stand 1, 2 & 3)
          ==================================================================== -->
     <aside class="ed3-phone ed3-hidden" id="ed3PhoneView" aria-label="Phone View Playlist Controller">
-      <header class="ed3-phone-header">
-        <a class="ed3-phone-top-btn" href="../index.html?menu=open">WALK HOME</a>
-        <button class="ed3-phone-top-btn" id="ed3SwitchToDesktopBtn" title="Terug naar computerscherm">
+      <div class="top-bar">
+        <a class="walk-home" id="walkHomeBtn" href="../index.html?menu=open">
+          <span class="swash-w">W</span>ALK HOME
+        </a>
+        <button type="button" class="phone-top-desktop-btn" id="ed3SwitchToDesktopBtn" title="Terug naar computerscherm">
           <span class="ed3-status-dot" id="ed3ConnDotPhone"></span>
-          PHONE VIEW
+          DESKTOP
         </button>
-      </header>
+      </div>
 
-      <div class="ed3-phone-search-row">
-        <div class="ed3-phone-search-box">
+      <div class="search-row">
+        <div class="search-box">
           <svg viewBox="0 0 24 24">
             <circle cx="11" cy="11" r="7"></circle>
             <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
           </svg>
           <input
             type="text"
-            class="ed3-phone-search-input"
-            id="ed3SearchInput"
+            class="search-input"
+            id="searchInput"
             placeholder="FIND SONG PLAYED WHILE WALKING"
             autocomplete="off"
           />
         </div>
-        <button class="ed3-phone-sort-btn" id="ed3SortBtn">SORT</button>
+        <button type="button" class="sort-btn" id="sortBtn">SORT</button>
       </div>
 
-      <div class="ed3-phone-map-section">
-        <div class="ed3-ghent-map-card" aria-label="Kaart van Gent">
+      <div class="map-block">
+        <div class="map-card" id="ghentMapCard" aria-label="Kaart van Gent">
           <svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">
             <rect width="300" height="300" fill="#f7f7f7" />
             <g stroke="#b8b8b8" stroke-width="0.9" fill="none">
@@ -106,50 +108,144 @@
             <circle cx="149" cy="146" r="4.5" fill="#000000" />
           </svg>
         </div>
-        <div class="ed3-map-caption">WALK IN GENT</div>
+        <div class="map-title">WALK IN GENT</div>
       </div>
 
-      <div class="ed3-phone-meta-section">
-        <div class="ed3-phone-stat-line">HOURS WALKED IN GENT: 48:22</div>
-        <div class="ed3-phone-stat-line">LIKED SONGS</div>
+      <div class="meta-block">
+        <div class="meta-texts">
+          <div class="meta-main">WALKING SONG</div>
+          <div class="meta-sub">HOURS WALKED IN GENT: 48:22</div>
+          <div class="meta-sub">LIKED SONGS</div>
+        </div>
 
-        <div class="ed3-phone-controls-row">
-          <div class="ed3-phone-scrubber-wrap">
-            <div class="ed3-phone-scrubber" id="ed3PhoneScrubber">
-              <div class="ed3-phone-scrubber-rail">
-                <div class="ed3-phone-scrubber-fill" id="ed3PhoneScrubberFill"></div>
-                <div class="ed3-phone-scrubber-thumb" id="ed3PhoneScrubberThumb"></div>
-              </div>
-            </div>
-            <div class="ed3-phone-time-row">
-              <span id="ed3PhoneElapsed">0:00</span>
-              <span id="ed3PhoneDuration">0:00</span>
-            </div>
-          </div>
+        <div class="meta-actions">
+          <button type="button" class="shuffle-btn" id="shuffleBtn" aria-label="Shuffle">
+            <svg viewBox="0 0 24 24">
+              <polyline points="16 3 21 3 21 8"></polyline>
+              <line x1="4" y1="20" x2="21" y2="3"></line>
+              <polyline points="21 16 21 21 16 21"></polyline>
+              <line x1="15" y1="15" x2="21" y2="21"></line>
+              <line x1="4" y1="4" x2="9" y2="9"></line>
+            </svg>
+          </button>
 
-          <div class="ed3-phone-action-btns">
-            <button class="ed3-phone-shuffle-btn" id="ed3PhoneShuffleBtn" aria-label="Shuffle">
-              <svg viewBox="0 0 24 24">
-                <polyline points="16 3 21 3 21 8"></polyline>
-                <line x1="4" y1="20" x2="21" y2="3"></line>
-                <polyline points="21 16 21 21 16 21"></polyline>
-                <line x1="15" y1="15" x2="21" y2="21"></line>
-                <line x1="4" y1="4" x2="9" y2="9"></line>
-              </svg>
-            </button>
-
-            <button class="ed3-phone-main-play-btn" id="ed3PhoneMainPlayBtn" aria-label="Speel of pauzeer">
-              <svg id="ed3PhonePlayIcon" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"></polygon></svg>
-            </button>
-          </div>
+          <button type="button" class="big-play-btn" id="bigPlayBtn" aria-label="Speel of pauzeer">
+            <svg id="bigPlayIcon" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"></polygon></svg>
+          </button>
         </div>
       </div>
 
-      <div class="ed3-phone-tracklist" id="ed3PhoneTracklist"></div>
+      <div class="tracklist" id="tracklist"></div>
+
+      <!-- STAND 2: Mini-balk met schuifslider (GSM / LAPTOP) + play/pauze + tijdsbalk -->
+      <div class="bottom-mini-bar" id="bottomMiniBar">
+        <div class="mini-top-row" id="miniOpenSheetArea">
+          <div class="mini-left">
+            <div class="mini-cover" id="miniCover">01</div>
+            <div class="mini-song-meta">
+              <div class="mini-song-title" id="miniSongTitle">DRIVE SLOW</div>
+              <div class="mini-song-artist" id="miniSongArtist">KANYE WEST</div>
+            </div>
+          </div>
+
+          <div class="device-slider-pill" data-device-slider title="Schuif of tik tussen GSM en LAPTOP">
+            <span class="device-slider-thumb" aria-hidden="true"></span>
+            <button type="button" class="device-slot-btn is-active" data-device="phone" title="Audio uit GSM" aria-label="Audio uit GSM">
+              <svg viewBox="0 0 24 24">
+                <rect x="7" y="2.5" width="10" height="19" rx="2"></rect>
+                <line x1="11" y1="18.5" x2="13" y2="18.5"></line>
+              </svg>
+            </button>
+            <button type="button" class="device-slot-btn" data-device="laptop" title="Audio uit LAPTOP" aria-label="Audio uit LAPTOP">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="12" rx="1.5"></rect>
+                <line x1="2" y1="19" x2="22" y2="19"></line>
+              </svg>
+            </button>
+          </div>
+
+          <button type="button" class="mini-play-btn" id="miniPlayBtn" aria-label="Speel of pauzeer">
+            <svg id="miniPlayIcon" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"></polygon></svg>
+          </button>
+        </div>
+
+        <div class="scrubber-wrap">
+          <span class="time-label" id="miniElapsed">0:00</span>
+          <div class="scrubber-track" id="miniScrubber">
+            <div class="scrubber-rail">
+              <div class="scrubber-fill" id="miniScrubberFill"></div>
+              <div class="scrubber-thumb" id="miniScrubberThumb"></div>
+            </div>
+          </div>
+          <span class="time-label right" id="miniDuration">4:32</span>
+        </div>
+      </div>
+
+      <!-- STAND 3: Uitgeklapt paneel over de onderkant -->
+      <div class="expanded-player-sheet" id="expandedSheet">
+        <div class="sheet-top-row">
+          <div class="sheet-cover-box" id="sheetCoverBox" title="Klik om te verkleinen">
+            <img id="sheetCoverImg" src="" alt="Album cover" />
+            <span id="sheetCoverText" style="display:none;">COVER 01</span>
+          </div>
+
+          <div class="sheet-right-col">
+            <div class="sheet-header-actions">
+              <div class="device-slider-pill" data-device-slider title="Schuif of tik tussen GSM en LAPTOP">
+                <span class="device-slider-thumb" aria-hidden="true"></span>
+                <button type="button" class="device-slot-btn is-active" data-device="phone" title="Audio uit GSM" aria-label="Audio uit GSM">
+                  <svg viewBox="0 0 24 24">
+                    <rect x="7" y="2.5" width="10" height="19" rx="2"></rect>
+                    <line x1="11" y1="18.5" x2="13" y2="18.5"></line>
+                  </svg>
+                </button>
+                <button type="button" class="device-slot-btn" data-device="laptop" title="Audio uit LAPTOP" aria-label="Audio uit LAPTOP">
+                  <svg viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="18" height="12" rx="1.5"></rect>
+                    <line x1="2" y1="19" x2="22" y2="19"></line>
+                  </svg>
+                </button>
+              </div>
+
+              <button type="button" class="sheet-collapse-btn" id="sheetCollapseBtn">KLEINER &darr;</button>
+            </div>
+
+            <div class="sheet-title-block">
+              <div class="sheet-title" id="sheetSongTitle">DRIVE SLOW</div>
+              <div class="sheet-artist" id="sheetSongArtist">KANYE WEST</div>
+            </div>
+
+            <div class="sheet-transport-row">
+              <button type="button" class="transport-btn prev-next" id="prevTrackBtn" aria-label="Vorig nummer">
+                <svg viewBox="0 0 24 24"><polygon points="19,5 9,12 19,19"></polygon><rect x="6" y="5" width="2.5" height="14"></rect></svg>
+              </button>
+
+              <button type="button" class="transport-btn play-pause" id="sheetPlayBtn" aria-label="Speel of pauzeer">
+                <svg id="sheetPlayIcon" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"></polygon></svg>
+              </button>
+
+              <button type="button" class="transport-btn prev-next" id="nextTrackBtn" aria-label="Volgend nummer">
+                <svg viewBox="0 0 24 24"><polygon points="5,5 15,12 5,19"></polygon><rect x="15.5" y="5" width="2.5" height="14"></rect></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="scrubber-wrap">
+          <span class="time-label" id="sheetElapsed">0:00</span>
+          <div class="scrubber-track" id="sheetScrubber">
+            <div class="scrubber-rail">
+              <div class="scrubber-fill" id="sheetScrubberFill"></div>
+              <div class="scrubber-thumb" id="sheetScrubberThumb"></div>
+            </div>
+          </div>
+          <span class="time-label right" id="sheetDuration">4:32</span>
+        </div>
+      </div>
     </aside>
 
     <!-- ====================================================================
-         3. QR-CODE MODAL VOOR GSM KOPPELING
+         3. QR-CODE MODAL (ONVERANDERD)
          ==================================================================== -->
     <div class="ed3-qr-modal-backdrop ed3-hidden" id="ed3QrModalBackdrop">
       <div class="ed3-qr-modal" role="dialog" aria-modal="true" aria-labelledby="ed3QrTitle">
