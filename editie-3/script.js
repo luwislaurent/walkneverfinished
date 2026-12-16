@@ -1,15 +1,26 @@
 /* ==========================================================================
    EDITIE-3/SCRIPT.JS — Editie 3: Twee Schermen (Desktop + Phone View + QR)
    ========================================================================== */
+const GHENT_MAP_IMAGE_SRC = typeof encodeMediaPath === 'function'
+  ? encodeMediaPath('covers/gent-kaart.jpg')
+  : '../covers/gent-kaart.jpg';
+
 class EditionThreeController {
   constructor(playlist) {
     this.playlist = playlist;
     this.currentTrackIndex = 0;
+    this.currentLoadedAudioSrc = '';
     this.isPlaying = false;
     this.isShuffle = false;
+    this.hasSelectedSong = false;
+    this.isExpanded = false;
+    this.audioTarget = 'phone';
     this.elapsedSec = 0;
     this.sortMode = 0;
     this.searchQuery = '';
+    this.isScrubbing = false;
+    this.lastSeekBroadcastTime = 0;
+    this.lastHeartbeatTime = 0;
 
     this.carouselPos = 0;
     this.carouselTargetPos = 0;
@@ -24,15 +35,13 @@ class EditionThreeController {
     this.wheelSnapTimeout = null;
     this.wheelDeltaAccum = 0;
     this.slideNodes = [];
+    this.trackRowNodes = new Map();
 
     const params = new URLSearchParams(window.location.search);
     const isSmallScreen = window.innerWidth <= 768;
     this.role = params.get('role') || (isSmallScreen ? 'phone' : 'desktop');
     this.roomId = params.get('room') || this.generateRoomId();
     this.isConnected = false;
-
-    this.isScrubbing = false;
-    this.trackRowNodes = new Map();
 
     this.audioEl = new Audio();
     this.audioEl.preload = 'metadata';
@@ -43,6 +52,7 @@ class EditionThreeController {
     this.progressTimer = null;
 
     this.cacheDOM();
+    this.loadGhentMapImage();
     this.bindEvents();
     this.setupAudioHandlers();
     this.initSyncChannels();
@@ -51,6 +61,7 @@ class EditionThreeController {
     this.applyViewMode(this.role);
     this.loadTrack(0, false, false);
     this.renderPhoneTracklist();
+    this.syncPhonePlayerUI();
     this.updateQrModalContent();
   }
 
@@ -63,10 +74,25 @@ class EditionThreeController {
     return out;
   }
 
+  loadGhentMapImage() {
+    if (!GHENT_MAP_IMAGE_SRC || !this.ghentMapCard) return;
+    const testImg = new Image();
+    testImg.onload = () => {
+      this.ghentMapCard.innerHTML = `<img src="${GHENT_MAP_IMAGE_SRC}" alt="Walk in Gent">`;
+    };
+    testImg.src = GHENT_MAP_IMAGE_SRC;
+  }
+
+  shouldPlayAudioHere() {
+    if (!this.isConnected) return true;
+    return this.role === this.audioTarget;
+  }
+
   cacheDOM() {
     this.desktopView = document.getElementById('ed3DesktopView');
     this.phoneView = document.getElementById('ed3PhoneView');
 
+    // Desktop mini-player & carrousel
     this.mpPlayBtn = document.getElementById('ed3MpPlayBtn');
     this.mpPlayIcon = document.getElementById('ed3MpPlayIcon');
     this.mpCoverImg = document.getElementById('ed3MpCoverImg');
@@ -76,6 +102,7 @@ class EditionThreeController {
     this.carouselStage = document.getElementById('ed3CarouselStage');
     this.carouselTrack = document.getElementById('ed3CarouselTrack');
 
+    // QR & view switches
     this.openQrBtn = document.getElementById('ed3OpenQrBtn');
     this.closeQrBtn = document.getElementById('ed3CloseQrBtn');
     this.qrModalBackdrop = document.getElementById('ed3QrModalBackdrop');
@@ -86,33 +113,122 @@ class EditionThreeController {
     this.switchToPhoneBtn = document.getElementById('ed3SwitchToPhoneBtn');
     this.switchToDesktopBtn = document.getElementById('ed3SwitchToDesktopBtn');
 
+    // Phone View (Stand 1, 2 & 3)
     this.connDotPhone = document.getElementById('ed3ConnDotPhone');
-    this.searchInput = document.getElementById('ed3SearchInput');
-    this.sortBtn = document.getElementById('ed3SortBtn');
-    this.phoneTracklist = document.getElementById('ed3PhoneTracklist');
-    this.phoneMainPlayBtn = document.getElementById('ed3PhoneMainPlayBtn');
-    this.phonePlayIcon = document.getElementById('ed3PhonePlayIcon');
-    this.phoneShuffleBtn = document.getElementById('ed3PhoneShuffleBtn');
-    this.phoneScrubber = document.getElementById('ed3PhoneScrubber');
-    this.phoneScrubberFill = document.getElementById('ed3PhoneScrubberFill');
-    this.phoneScrubberThumb = document.getElementById('ed3PhoneScrubberThumb');
-    this.phoneElapsed = document.getElementById('ed3PhoneElapsed');
-    this.phoneDuration = document.getElementById('ed3PhoneDuration');
+    this.ghentMapCard = document.getElementById('ghentMapCard');
+    this.searchInput = document.getElementById('searchInput');
+    this.sortBtn = document.getElementById('sortBtn');
+    this.shuffleBtn = document.getElementById('shuffleBtn');
+    this.bigPlayBtn = document.getElementById('bigPlayBtn');
+    this.bigPlayIcon = document.getElementById('bigPlayIcon');
+    this.tracklistEl = document.getElementById('tracklist');
+
+    this.miniBar = document.getElementById('bottomMiniBar');
+    this.miniOpenSheetArea = document.getElementById('miniOpenSheetArea');
+    this.miniCover = document.getElementById('miniCover');
+    this.miniSongTitle = document.getElementById('miniSongTitle');
+    this.miniSongArtist = document.getElementById('miniSongArtist');
+    this.miniPlayBtn = document.getElementById('miniPlayBtn');
+    this.miniPlayIcon = document.getElementById('miniPlayIcon');
+    this.miniScrubber = document.getElementById('miniScrubber');
+    this.miniScrubberFill = document.getElementById('miniScrubberFill');
+    this.miniScrubberThumb = document.getElementById('miniScrubberThumb');
+    this.miniElapsed = document.getElementById('miniElapsed');
+    this.miniDuration = document.getElementById('miniDuration');
+
+    this.expandedSheet = document.getElementById('expandedSheet');
+    this.sheetCoverBox = document.getElementById('sheetCoverBox');
+    this.sheetCoverImg = document.getElementById('sheetCoverImg');
+    this.sheetCoverText = document.getElementById('sheetCoverText');
+    this.sheetCollapseBtn = document.getElementById('sheetCollapseBtn');
+    this.sheetSongTitle = document.getElementById('sheetSongTitle');
+    this.sheetSongArtist = document.getElementById('sheetSongArtist');
+    this.prevTrackBtn = document.getElementById('prevTrackBtn');
+    this.nextTrackBtn = document.getElementById('nextTrackBtn');
+    this.sheetPlayBtn = document.getElementById('sheetPlayBtn');
+    this.sheetPlayIcon = document.getElementById('sheetPlayIcon');
+    this.sheetScrubber = document.getElementById('sheetScrubber');
+    this.sheetScrubberFill = document.getElementById('sheetScrubberFill');
+    this.sheetScrubberThumb = document.getElementById('sheetScrubberThumb');
+    this.sheetElapsed = document.getElementById('sheetElapsed');
+    this.sheetDuration = document.getElementById('sheetDuration');
   }
 
   bindEvents() {
+    // Desktop play button
     this.mpPlayBtn.addEventListener('click', () => {
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
+      this.hasSelectedSong = true;
       this.togglePlay(true);
     });
-    this.phoneMainPlayBtn.addEventListener('click', () => {
+
+    // Phone Stand 1 play button
+    this.bigPlayBtn.addEventListener('click', () => {
+      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
+      if (!this.hasSelectedSong) {
+        this.hasSelectedSong = true;
+        this.isExpanded = false;
+        this.setPlaying(true, true);
+        this.broadcastState({
+          type: 'SELECT_TRACK',
+          trackIndex: this.currentTrackIndex,
+          isPlaying: true,
+          audioTarget: this.audioTarget
+        });
+      } else {
+        this.togglePlay(true);
+      }
+      this.syncPhonePlayerUI();
+    });
+
+    // Phone Stand 2 mini play + open Stand 3
+    this.miniPlayBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
       this.togglePlay(true);
     });
 
-    this.phoneShuffleBtn.addEventListener('click', () => {
+    this.miniOpenSheetArea.addEventListener('click', () => {
+      this.setExpanded(true);
+    });
+
+    // GSM / LAPTOP schuifsliders (Stand 2 & Stand 3)
+    document.querySelectorAll('[data-device-slider]').forEach((sliderEl) => {
+      sliderEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof soundEngine !== 'undefined') soundEngine.unlock();
+        const slotBtn = e.target.closest('.device-slot-btn');
+        if (slotBtn) {
+          this.setAudioTarget(slotBtn.dataset.device, true);
+          return;
+        }
+        const rect = sliderEl.getBoundingClientRect();
+        const isRightHalf = (e.clientX - rect.left) > rect.width * 0.5;
+        this.setAudioTarget(isRightHalf ? 'laptop' : 'phone', true);
+      });
+    });
+
+    // Phone Stand 3 controls
+    this.sheetCollapseBtn.addEventListener('click', () => this.setExpanded(false));
+    this.sheetCoverBox.addEventListener('click', () => this.setExpanded(false));
+    this.sheetPlayBtn.addEventListener('click', () => {
+      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
+      this.togglePlay(true);
+    });
+    this.prevTrackBtn.addEventListener('click', () => {
+      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
+      this.prevSong(true);
+    });
+    this.nextTrackBtn.addEventListener('click', () => {
+      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
+      this.nextSong(true);
+    });
+
+    // Shuffle, zoeken & sorteren
+    this.shuffleBtn.addEventListener('click', () => {
       this.isShuffle = !this.isShuffle;
-      this.phoneShuffleBtn.classList.toggle('is-active', this.isShuffle);
+      this.shuffleBtn.classList.toggle('active', this.isShuffle);
+      this.broadcastState({ type: 'SET_SHUFFLE', isShuffle: this.isShuffle });
     });
 
     this.searchInput.addEventListener('input', (e) => {
@@ -122,43 +238,16 @@ class EditionThreeController {
 
     this.sortBtn.addEventListener('click', () => {
       this.sortMode = (this.sortMode + 1) % 3;
-      const labels = ['SORT', 'SORT: A–Z', 'SORT: DUUR'];
+      const labels = ['SORT', 'A–Z', 'DUUR'];
       this.sortBtn.textContent = labels[this.sortMode];
       this.renderPhoneTracklist();
     });
 
-    // Vloeiend slepen en tikken op de voortgangsbalk (Phone View)
-    const scrubFromClientX = (clientX) => {
-      const rect = this.phoneScrubber.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const track = this.playlist[this.currentTrackIndex];
-      this.seekTo(ratio * track.durationSec, true);
-    };
+    // Scrubbers in Stand 2 & Stand 3
+    this.attachScrubber(this.miniScrubber);
+    this.attachScrubber(this.sheetScrubber);
 
-    this.phoneScrubber.addEventListener('pointerdown', (e) => {
-      this.isScrubbing = true;
-      this.phoneScrubber.setPointerCapture(e.pointerId);
-      scrubFromClientX(e.clientX);
-    });
-
-    this.phoneScrubber.addEventListener('pointermove', (e) => {
-      if (!this.isScrubbing) return;
-      scrubFromClientX(e.clientX);
-    });
-
-    const endScrub = (e) => {
-      if (!this.isScrubbing) return;
-      this.isScrubbing = false;
-      if (e && e.pointerId !== undefined && this.phoneScrubber.hasPointerCapture(e.pointerId)) {
-        this.phoneScrubber.releasePointerCapture(e.pointerId);
-      }
-    };
-    this.phoneScrubber.addEventListener('pointerup', endScrub);
-    this.phoneScrubber.addEventListener('pointercancel', endScrub);
-
-    // ========================================================================
-    // CARROUSEL SWIPEN, SLEPEN, KLIKKEN OP ZIJKANTEN & TRACKPAD SCROLLEN
-    // ========================================================================
+    // Desktop carrousel swipen, slepen, klikken & scrollen (ongewijzigd gedrag)
     const getSlideSpacingPx = () => Math.min(window.innerWidth * 0.298, 442);
 
     this.carouselStage.addEventListener('pointerdown', (e) => {
@@ -200,7 +289,6 @@ class EditionThreeController {
         this.carouselStage.releasePointerCapture(e.pointerId);
       }
 
-      // Klik op linker- of rechterfoto schuift er direct naartoe
       if (this.dragDistance < 8 && e && typeof e.clientX === 'number') {
         const vw = window.innerWidth;
         if (e.clientX < vw * 0.34) {
@@ -212,7 +300,6 @@ class EditionThreeController {
         }
       }
 
-      // Gevoelige swipe-drempel zodat ook een rustige veeg op iPad of muis doorgaat
       const deltaFromStart = this.carouselPos - this.dragStartPos;
       const momentum = Math.max(-1.2, Math.min(1.2, this.dragVelocity * 3.8));
       let projected = this.carouselPos + momentum;
@@ -227,7 +314,6 @@ class EditionThreeController {
     this.carouselStage.addEventListener('pointerup', endCarouselDrag);
     this.carouselStage.addEventListener('pointercancel', endCarouselDrag);
 
-    // Trackpad & muiswiel: vangt ook zachte MacBook-swipes netjes op
     this.carouselStage.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
@@ -263,9 +349,11 @@ class EditionThreeController {
       }
     });
 
+    // Wisselen tussen Desktop en Phone View
     this.switchToPhoneBtn.addEventListener('click', () => this.applyViewMode('phone'));
     this.switchToDesktopBtn.addEventListener('click', () => this.applyViewMode('desktop'));
 
+    // QR-modal
     this.openQrBtn.addEventListener('click', () => {
       this.updateQrModalContent();
       this.qrModalBackdrop.classList.remove('ed3-hidden');
@@ -287,6 +375,41 @@ class EditionThreeController {
     });
   }
 
+  attachScrubber(el) {
+    const applyX = (clientX, broadcastNow) => {
+      const rect = el.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const track = this.playlist[this.currentTrackIndex];
+      this.seekTo(ratio * track.durationSec, broadcastNow);
+    };
+
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.isScrubbing = true;
+      el.setPointerCapture(e.pointerId);
+      applyX(e.clientX, true);
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (!this.isScrubbing) return;
+      const now = performance.now();
+      const shouldSend = (now - this.lastSeekBroadcastTime) > 120;
+      if (shouldSend) this.lastSeekBroadcastTime = now;
+      applyX(e.clientX, shouldSend);
+    });
+
+    const stop = (e) => {
+      if (!this.isScrubbing) return;
+      this.isScrubbing = false;
+      if (e && el.hasPointerCapture(e.pointerId)) {
+        el.releasePointerCapture(e.pointerId);
+      }
+      this.broadcastState({ type: 'SEEK', elapsedSec: this.elapsedSec });
+    };
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+  }
+
   applyViewMode(mode) {
     this.role = mode;
     if (mode === 'phone') {
@@ -294,12 +417,37 @@ class EditionThreeController {
     } else {
       this.phoneView.classList.add('ed3-hidden');
     }
+    this.syncLocalAudioPlayback();
   }
 
+  setExpanded(expanded) {
+    this.isExpanded = expanded;
+    this.syncPhonePlayerUI();
+  }
+
+  setAudioTarget(target, broadcast = true) {
+    this.audioTarget = target === 'laptop' ? 'laptop' : 'phone';
+    this.syncLocalAudioPlayback();
+    this.syncPhonePlayerUI();
+
+    if (broadcast) {
+      this.broadcastState({
+        type: 'SET_AUDIO_TARGET',
+        audioTarget: this.audioTarget,
+        elapsedSec: this.elapsedSec,
+        isPlaying: this.isPlaying
+      });
+    }
+  }
+
+  /* ========================================================================
+     AUDIO ENGINE (ECHTE MP3 + VEILIGE FALLBACK ALLEEN BIJ ONTBREKEND BESTAND)
+     ======================================================================== */
   setupAudioHandlers() {
     this.audioEl.addEventListener('error', () => {
+      if (!this.audioEl.src) return;
       this.useSynthFallback = true;
-      if (this.isPlaying) {
+      if (this.isPlaying && this.shouldPlayAudioHere()) {
         this.startSynthLoop();
       }
     });
@@ -309,8 +457,12 @@ class EditionThreeController {
         const track = this.playlist[this.currentTrackIndex];
         track.durationSec = Math.round(this.audioEl.duration);
         track.durationLabel = this.formatTime(track.durationSec);
-        this.updateProgressUI();
-        this.updatePhoneTracklistStates();
+        if (this.isPlaying && this.shouldPlayAudioHere() && this.elapsedSec > 1 && Math.abs(this.audioEl.currentTime - this.elapsedSec) > 1) {
+          try {
+            this.audioEl.currentTime = Math.min(this.elapsedSec, this.audioEl.duration);
+          } catch (e) {}
+        }
+        this.updateScrubberUI();
       }
     });
 
@@ -320,23 +472,64 @@ class EditionThreeController {
     });
 
     this.audioEl.addEventListener('ended', () => {
-      this.handleTrackEnded();
+      if (!this.shouldPlayAudioHere()) return;
+      this.nextSong(true);
     });
 
     this.progressTimer = setInterval(() => {
       if (!this.isPlaying || this.isScrubbing) return;
       const track = this.playlist[this.currentTrackIndex];
-      if (!this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-        this.elapsedSec = this.audioEl.currentTime;
-      } else {
-        this.elapsedSec += 0.25;
-        if (this.elapsedSec >= track.durationSec) {
-          this.handleTrackEnded();
-          return;
+
+      if (this.shouldPlayAudioHere()) {
+        if (!this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
+          this.elapsedSec = this.audioEl.currentTime;
+        } else {
+          this.elapsedSec += 0.25;
+          if (this.elapsedSec >= track.durationSec) {
+            this.nextSong(true);
+            return;
+          }
         }
+
+        const now = performance.now();
+        if (this.isConnected && now - this.lastHeartbeatTime > 2000) {
+          this.lastHeartbeatTime = now;
+          this.broadcastState({ type: 'SYNC_TIME', elapsedSec: this.elapsedSec });
+        }
+      } else {
+        this.elapsedSec = Math.min(track.durationSec, this.elapsedSec + 0.25);
       }
-      this.updateProgressUI();
+
+      this.updateScrubberUI();
     }, 250);
+  }
+
+  syncLocalAudioPlayback() {
+    if (this.isPlaying && this.shouldPlayAudioHere()) {
+      if (!this.useSynthFallback) {
+        if (this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
+          if (Math.abs(this.audioEl.currentTime - this.elapsedSec) > 0.8) {
+            try {
+              this.audioEl.currentTime = Math.min(this.elapsedSec, this.audioEl.duration);
+            } catch (e) {}
+          }
+        }
+        const playPromise = this.audioEl.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err) => {
+            if (err && err.name !== 'NotAllowedError' && err.name !== 'AbortError') {
+              this.useSynthFallback = true;
+              this.startSynthLoop();
+            }
+          });
+        }
+      } else {
+        this.startSynthLoop();
+      }
+    } else {
+      this.audioEl.pause();
+      this.stopSynthLoop();
+    }
   }
 
   ensureAudioContext() {
@@ -376,7 +569,7 @@ class EditionThreeController {
     const ratios = [1, 1.2, 1.5, 1.333];
 
     const playPulse = () => {
-      if (!this.isPlaying || !this.useSynthFallback) return;
+      if (!this.isPlaying || !this.useSynthFallback || !this.shouldPlayAudioHere()) return;
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const filter = ctx.createBiquadFilter();
@@ -415,7 +608,6 @@ class EditionThreeController {
   loadTrack(index, autoPlay = true, broadcast = true) {
     this.currentTrackIndex = (index + this.playlist.length) % this.playlist.length;
 
-    // Reset carrousel-status schoon zodat swipen na het wisselen van liedje altijd werkt
     clearTimeout(this.wheelSnapTimeout);
     this.isDraggingCarousel = false;
     this.wheelDeltaAccum = 0;
@@ -427,10 +619,18 @@ class EditionThreeController {
     const track = this.playlist[this.currentTrackIndex];
     this.stopSynthLoop();
 
-    this.useSynthFallback = false;
-    this.audioEl.src = track.audioSrc;
-    this.audioEl.load();
+    if (this.currentLoadedAudioSrc !== track.audioSrc) {
+      this.useSynthFallback = false;
+      this.currentLoadedAudioSrc = track.audioSrc;
+      this.audioEl.src = track.audioSrc;
+      this.audioEl.load();
+    } else if (this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
+      try {
+        this.audioEl.currentTime = 0;
+      } catch (e) {}
+    }
 
+    // Desktop mini-player cover & marquee
     this.mpCoverImg.onerror = () => {
       this.mpCoverImg.onerror = null;
       this.mpCoverImg.src = track.photos[0];
@@ -446,43 +646,55 @@ class EditionThreeController {
     this.mpMarqueeTrack.innerHTML = marqueeSnippet + marqueeSnippet;
 
     this.renderCarousel();
-    this.updatePhoneTracklistStates();
-    this.updateProgressUI();
 
     if (autoPlay) {
-      this.setPlaying(true, false);
-    } else {
-      this.updatePlayIcons();
+      this.isPlaying = true;
     }
+    this.syncLocalAudioPlayback();
+    this.syncPhonePlayerUI();
+    this.updateTracklistActiveStates();
 
     if (broadcast) {
       this.broadcastState({
         type: 'SELECT_TRACK',
         trackIndex: this.currentTrackIndex,
-        isPlaying: this.isPlaying
+        isPlaying: this.isPlaying,
+        audioTarget: this.audioTarget
       });
+    }
+  }
+
+  selectSongFromPhone(idx) {
+    if (idx === this.currentTrackIndex && this.hasSelectedSong) {
+      this.togglePlay(true);
+      return;
+    }
+    this.hasSelectedSong = true;
+    this.loadTrack(idx, true, true);
+  }
+
+  prevSong(broadcast = true) {
+    this.hasSelectedSong = true;
+    this.loadTrack(this.currentTrackIndex - 1, true, broadcast);
+  }
+
+  nextSong(broadcast = true) {
+    this.hasSelectedSong = true;
+    if (this.isShuffle) {
+      let next = Math.floor(Math.random() * this.playlist.length);
+      if (next === this.currentTrackIndex && this.playlist.length > 1) {
+        next = (next + 1) % this.playlist.length;
+      }
+      this.loadTrack(next, true, broadcast);
+    } else {
+      this.loadTrack(this.currentTrackIndex + 1, true, broadcast);
     }
   }
 
   setPlaying(shouldPlay, broadcast = true) {
     this.isPlaying = shouldPlay;
-    if (this.isPlaying) {
-      if (this.role === 'desktop' || !this.isConnected) {
-        const playPromise = this.audioEl.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            this.useSynthFallback = true;
-            this.startSynthLoop();
-          });
-        }
-      }
-    } else {
-      this.audioEl.pause();
-      this.stopSynthLoop();
-    }
-
-    this.updatePlayIcons();
-    this.updatePhoneTracklistStates();
+    this.syncLocalAudioPlayback();
+    this.syncPhonePlayerUI();
 
     if (broadcast) {
       this.broadcastState({
@@ -499,10 +711,12 @@ class EditionThreeController {
   seekTo(seconds, broadcast = true) {
     const track = this.playlist[this.currentTrackIndex];
     this.elapsedSec = Math.max(0, Math.min(track.durationSec, seconds));
-    if (!this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-      this.audioEl.currentTime = this.elapsedSec;
+    if (this.shouldPlayAudioHere() && !this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
+      try {
+        this.audioEl.currentTime = this.elapsedSec;
+      } catch (e) {}
     }
-    this.updateProgressUI();
+    this.updateScrubberUI();
 
     if (broadcast) {
       this.broadcastState({
@@ -512,43 +726,101 @@ class EditionThreeController {
     }
   }
 
-  handleTrackEnded() {
-    if (this.isShuffle) {
-      let next = Math.floor(Math.random() * this.playlist.length);
-      if (next === this.currentTrackIndex && this.playlist.length > 1) {
-        next = (next + 1) % this.playlist.length;
-      }
-      this.loadTrack(next, true, true);
-    } else {
-      this.loadTrack(this.currentTrackIndex + 1, true, true);
-    }
-  }
+  syncPhonePlayerUI() {
+    const track = this.playlist[this.currentTrackIndex];
+    const num = String(track.number).padStart(2, '0');
+    const isLaptop = this.audioTarget === 'laptop';
 
-  updatePlayIcons() {
+    this.miniBar.classList.toggle('visible', this.hasSelectedSong && !this.isExpanded);
+    this.expandedSheet.classList.toggle('open', this.hasSelectedSong && this.isExpanded);
+
+    this.phoneView.classList.toggle('has-mini', this.hasSelectedSong && !this.isExpanded);
+    this.phoneView.classList.toggle('has-expanded', this.hasSelectedSong && this.isExpanded);
+
+    this.shuffleBtn.classList.toggle('active', this.isShuffle);
+
+    document.querySelectorAll('[data-device-slider]').forEach((sliderEl) => {
+      sliderEl.classList.toggle('is-laptop', isLaptop);
+      sliderEl.querySelectorAll('.device-slot-btn').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.device === this.audioTarget);
+      });
+    });
+
+    // Stand 2 mini-balk cover & tekst
+    if (this.miniCover.dataset.cover !== track.cover) {
+      this.miniCover.dataset.cover = track.cover;
+      this.miniCover.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = track.cover;
+      img.alt = track.title;
+      img.onerror = () => {
+        img.onerror = () => {
+          img.onerror = null;
+          this.miniCover.textContent = num;
+        };
+        img.src = track.photos[0];
+      };
+      this.miniCover.appendChild(img);
+    }
+    this.miniSongTitle.textContent = track.title.toUpperCase();
+    this.miniSongArtist.textContent = track.artist.toUpperCase();
+
+    // Stand 3 uitgeklapt paneel cover & tekst
+    if (this.sheetCoverImg.dataset.cover !== track.cover) {
+      this.sheetCoverImg.dataset.cover = track.cover;
+      this.sheetCoverImg.style.display = 'block';
+      this.sheetCoverText.style.display = 'none';
+      this.sheetCoverImg.onerror = () => {
+        this.sheetCoverImg.onerror = () => {
+          this.sheetCoverImg.onerror = null;
+          this.sheetCoverImg.style.display = 'none';
+          this.sheetCoverText.style.display = 'block';
+          this.sheetCoverText.textContent = `COVER ${num}\n${track.title.toUpperCase()}`;
+        };
+        this.sheetCoverImg.src = track.photos[0];
+      };
+      this.sheetCoverImg.src = track.cover;
+    }
+    this.sheetSongTitle.textContent = track.title.toUpperCase();
+    this.sheetSongArtist.textContent = track.artist.toUpperCase();
+
     const pauseSvg = '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>';
     const playSvg = '<polygon points="6,4 20,12 6,20"></polygon>';
-    this.mpPlayIcon.innerHTML = this.isPlaying ? pauseSvg : playSvg;
-    this.phonePlayIcon.innerHTML = this.isPlaying ? pauseSvg : playSvg;
-  }
+    const iconSvg = this.isPlaying ? pauseSvg : playSvg;
 
-  updateProgressUI() {
-    const track = this.playlist[this.currentTrackIndex];
-    const ratio = track.durationSec > 0 ? Math.min(1, this.elapsedSec / track.durationSec) : 0;
-    const pct = `${(ratio * 100).toFixed(2)}%`;
+    this.mpPlayIcon.innerHTML = iconSvg;
+    this.bigPlayIcon.innerHTML = iconSvg;
+    this.miniPlayIcon.innerHTML = iconSvg;
+    this.sheetPlayIcon.innerHTML = iconSvg;
 
-    this.phoneScrubberFill.style.width = pct;
-    this.phoneScrubberThumb.style.left = pct;
-    this.phoneElapsed.textContent = this.formatTime(this.elapsedSec);
-    this.phoneDuration.textContent = track.durationLabel;
+    this.updateScrubberUI();
   }
 
   formatTime(sec) {
-    const s = Math.floor(sec);
-    const mins = Math.floor(s / 60);
-    const rem = s % 60;
-    return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+    const s = Math.max(0, Math.floor(sec));
+    return `${Math.floor(s / 60)}:${s % 60 < 10 ? '0' : ''}${s % 60}`;
   }
 
+  updateScrubberUI() {
+    const track = this.playlist[this.currentTrackIndex];
+    const ratio = track.durationSec > 0 ? Math.min(1, this.elapsedSec / track.durationSec) : 0;
+    const pct = `${(ratio * 100).toFixed(2)}%`;
+    const elapsedStr = this.formatTime(this.elapsedSec);
+
+    this.miniScrubberFill.style.width = pct;
+    this.miniScrubberThumb.style.left = pct;
+    this.miniElapsed.textContent = elapsedStr;
+    this.miniDuration.textContent = track.durationLabel;
+
+    this.sheetScrubberFill.style.width = pct;
+    this.sheetScrubberThumb.style.left = pct;
+    this.sheetElapsed.textContent = elapsedStr;
+    this.sheetDuration.textContent = track.durationLabel;
+  }
+
+  /* ========================================================================
+     FOTOCARROUSEL OP DESKTOP (ONVERANDERD)
+     ======================================================================== */
   renderCarousel() {
     const track = this.playlist[this.currentTrackIndex];
     this.carouselTrack.innerHTML = '';
@@ -657,10 +929,10 @@ class EditionThreeController {
   }
 
   /* ========================================================================
-     PHONE VIEW TRACKLIST (ZONDER FLIKKEREND HERTEKENEN)
+     PHONE VIEW TRACKLIST (6 BALKEN, ZONDER FLIKKEREND HERTEKENEN)
      ======================================================================== */
   renderPhoneTracklist() {
-    let items = this.playlist.map((track, originalIndex) => ({ track, originalIndex }));
+    let items = this.playlist.map((track, idx) => ({ track, idx }));
 
     if (this.searchQuery) {
       items = items.filter(({ track }) =>
@@ -676,79 +948,57 @@ class EditionThreeController {
       items.sort((a, b) => a.track.durationSec - b.track.durationSec);
     }
 
-    this.phoneTracklist.innerHTML = '';
+    this.tracklistEl.innerHTML = '';
     this.trackRowNodes.clear();
 
-    items.forEach(({ track, originalIndex }) => {
+    items.forEach(({ track, idx }) => {
       const row = document.createElement('div');
-      row.className = 'ed3-phone-track-row';
+      row.className = 'track-row';
 
       const thumb = document.createElement('div');
-      thumb.className = 'ed3-phone-track-thumb';
+      thumb.className = 'track-thumb';
       const img = document.createElement('img');
       img.src = track.cover;
       img.alt = track.title;
       img.onerror = () => {
-        img.onerror = null;
+        img.onerror = () => {
+          img.onerror = null;
+          thumb.textContent = String(track.number).padStart(2, '0');
+        };
         img.src = track.photos[0];
       };
       thumb.appendChild(img);
 
       const pill = document.createElement('div');
-      pill.className = 'ed3-phone-track-pill';
-
-      const info = document.createElement('div');
-      info.className = 'ed3-phone-track-info';
-      info.innerHTML = `
-        <div class="ed3-phone-track-title">${this.escapeHtml(track.title)}</div>
-        <div class="ed3-phone-track-artist">${this.escapeHtml(track.artist)}</div>
+      pill.className = 'track-pill';
+      pill.innerHTML = `
+        <span class="track-title">${this.escapeHtml(track.title)}</span>
+        <span class="track-artist">${this.escapeHtml(track.artist)}</span>
       `;
 
-      const right = document.createElement('div');
-      right.className = 'ed3-phone-track-right';
-
-      pill.appendChild(info);
-      pill.appendChild(right);
       row.appendChild(thumb);
       row.appendChild(pill);
-
       row.addEventListener('click', () => {
         if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-        if (originalIndex === this.currentTrackIndex) {
-          this.togglePlay(true);
-        } else {
-          this.loadTrack(originalIndex, true, true);
-        }
+        this.selectSongFromPhone(idx);
       });
 
-      this.phoneTracklist.appendChild(row);
-      this.trackRowNodes.set(originalIndex, { row, right, track });
+      this.tracklistEl.appendChild(row);
+      this.trackRowNodes.set(idx, row);
     });
 
-    this.updatePhoneTracklistStates();
+    this.updateTracklistActiveStates();
   }
 
-  updatePhoneTracklistStates() {
-    if (this.trackRowNodes.size === 0) {
-      this.renderPhoneTracklist();
-      return;
-    }
-
-    this.trackRowNodes.forEach(({ row, right, track }, originalIndex) => {
-      const isActive = originalIndex === this.currentTrackIndex;
-      row.classList.toggle('is-active', isActive);
-
-      if (isActive && this.isPlaying) {
-        right.innerHTML = `
-          <span class="ed3-eq-bars"><span></span><span></span><span></span></span>
-          <span>${track.durationLabel}</span>
-        `;
-      } else {
-        right.innerHTML = `<span>${track.durationLabel}</span>`;
-      }
+  updateTracklistActiveStates() {
+    this.trackRowNodes.forEach((row, idx) => {
+      row.classList.toggle('is-current', this.hasSelectedSong && idx === this.currentTrackIndex);
     });
   }
 
+  /* ========================================================================
+     TWEE SCHERMEN KOPPELING (BROADCASTCHANNEL + WEBRTC PEERJS)
+     ======================================================================== */
   initSyncChannels() {
     if ('BroadcastChannel' in window) {
       this.bc = new BroadcastChannel(`twtns_ed3_${this.roomId}`);
@@ -763,19 +1013,33 @@ class EditionThreeController {
         this.peer = new window.Peer(hostPeerId);
         this.peer.on('connection', (conn) => {
           this.activePeerConn = conn;
-          this.setConnectionStatus(true);
-          conn.on('data', (data) => this.handleIncomingMessage(data));
-          conn.on('close', () => this.setConnectionStatus(false));
-
-          setTimeout(() => {
+          const sendInitial = () => {
+            this.setConnectionStatus(true);
             conn.send({
               type: 'SYNC_STATE',
               trackIndex: this.currentTrackIndex,
               isPlaying: this.isPlaying,
-              elapsedSec: this.elapsedSec
+              elapsedSec: this.elapsedSec,
+              audioTarget: this.audioTarget,
+              isShuffle: this.isShuffle,
+              hasSelectedSong: this.hasSelectedSong
             });
-          }, 300);
+          };
+
+          if (conn.open) {
+            sendInitial();
+          } else {
+            conn.on('open', sendInitial);
+          }
+
+          conn.on('data', (data) => this.handleIncomingMessage(data));
+          conn.on('close', () => {
+            if (this.activePeerConn === conn) {
+              this.setConnectionStatus(false);
+            }
+          });
         });
+        this.peer.on('error', () => {});
       } else {
         this.peer = new window.Peer();
         this.peer.on('open', () => {
@@ -785,8 +1049,13 @@ class EditionThreeController {
             this.setConnectionStatus(true);
           });
           conn.on('data', (data) => this.handleIncomingMessage(data));
-          conn.on('close', () => this.setConnectionStatus(false));
+          conn.on('close', () => {
+            if (this.activePeerConn === conn) {
+              this.setConnectionStatus(false);
+            }
+          });
         });
+        this.peer.on('error', () => {});
       }
     });
   }
@@ -808,6 +1077,7 @@ class EditionThreeController {
     this.isConnected = connected;
     this.connDotDesktop.classList.toggle('is-connected', connected);
     this.connDotPhone.classList.toggle('is-connected', connected);
+    this.syncLocalAudioPlayback();
   }
 
   broadcastState(payload) {
@@ -821,20 +1091,53 @@ class EditionThreeController {
 
   handleIncomingMessage(msg) {
     if (!msg || !msg.type) return;
-    this.setConnectionStatus(true);
+    if (!this.isConnected) {
+      this.isConnected = true;
+      this.connDotDesktop.classList.add('is-connected');
+      this.connDotPhone.classList.add('is-connected');
+    }
 
     if (msg.type === 'SELECT_TRACK') {
-      this.loadTrack(msg.trackIndex, msg.isPlaying, false);
+      if (msg.audioTarget) this.audioTarget = msg.audioTarget;
+      this.hasSelectedSong = true;
+      this.loadTrack(msg.trackIndex, Boolean(msg.isPlaying), false);
     } else if (msg.type === 'SET_PLAYING') {
-      this.setPlaying(msg.isPlaying, false);
+      this.setPlaying(Boolean(msg.isPlaying), false);
     } else if (msg.type === 'SEEK') {
-      this.seekTo(msg.elapsedSec, false);
+      this.seekTo(Number(msg.elapsedSec) || 0, false);
+    } else if (msg.type === 'SYNC_TIME') {
+      if (!this.shouldPlayAudioHere() && !this.isScrubbing) {
+        const track = this.playlist[this.currentTrackIndex];
+        this.elapsedSec = Math.max(0, Math.min(track.durationSec, Number(msg.elapsedSec) || 0));
+        this.updateScrubberUI();
+      }
+    } else if (msg.type === 'SET_AUDIO_TARGET') {
+      this.audioTarget = msg.audioTarget === 'laptop' ? 'laptop' : 'phone';
+      if (typeof msg.elapsedSec === 'number') {
+        this.elapsedSec = msg.elapsedSec;
+      }
+      if (typeof msg.isPlaying === 'boolean') {
+        this.isPlaying = msg.isPlaying;
+      }
+      this.syncLocalAudioPlayback();
+      this.syncPhonePlayerUI();
+    } else if (msg.type === 'SET_SHUFFLE') {
+      this.isShuffle = Boolean(msg.isShuffle);
+      this.shuffleBtn.classList.toggle('active', this.isShuffle);
     } else if (msg.type === 'SYNC_STATE') {
-      this.loadTrack(msg.trackIndex, msg.isPlaying, false);
-      this.seekTo(msg.elapsedSec || 0, false);
+      if (msg.audioTarget) this.audioTarget = msg.audioTarget;
+      if (typeof msg.isShuffle === 'boolean') this.isShuffle = msg.isShuffle;
+      this.hasSelectedSong = Boolean(msg.hasSelectedSong || msg.isPlaying || msg.elapsedSec > 0 || msg.trackIndex > 0);
+      this.loadTrack(msg.trackIndex || 0, Boolean(msg.isPlaying), false);
+      this.elapsedSec = Number(msg.elapsedSec) || 0;
+      this.syncLocalAudioPlayback();
+      this.syncPhonePlayerUI();
     }
   }
 
+  /* ========================================================================
+     QR-CODE MODAL
+     ======================================================================== */
   buildPhoneConnectUrl() {
     const url = new URL(window.location.href);
     url.searchParams.set('role', 'phone');
