@@ -1,0 +1,25 @@
+/* ==========================================================================
+   EDITIE-1/STYLE.CSS — Editie 1: De Text (interactieve WALK-voetstappen)
+   ========================================================================== */
+.shoe-word {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 4.4vw;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: #ffffff;
+  cursor: pointer;
+  will-change: transform;
+  transform-origin: 50% 50%;
+}
+
+@media (max-width: 680px) {
+  .shoe-word {
+    font-size: 32px;
+  }
+}
+
+.shoe-word.in-air    { z-index: 20; }
+.shoe-word.on-ground { z-index: 10; }

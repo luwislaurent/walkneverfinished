@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EDITIE 3. TWEE SCHERMEN — THE WALK THAT NEVER STOPS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Gwendolyn:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../shared/base.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="ed3-root" id="ed3Root">
+    <a class="walk-home-btn" id="ed3WalkHomeBtn" href="../index.html?menu=open">
+      <span class="swash-w">W</span>ALK HOME
+    </a>
+
+    <!-- ====================================================================
+         SCHERM 1: LAPTOP / DESKTOP WEERGAVE (CARROUSEL + MINI-PLAYER)
+         ==================================================================== -->
+    <main class="ed3-desktop" id="ed3DesktopView">
+      <div class="ed3-top-right-cluster">
+        <div class="ed3-mini-player" id="ed3MiniPlayer">
+          <button class="ed3-mp-play-btn" id="ed3MpPlayBtn" aria-label="Speel of pauzeer">
+            <svg id="ed3MpPlayIcon" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"></polygon></svg>
+          </button>
+
+          <div class="ed3-mp-cover-box">
+            <img id="ed3MpCoverImg" src="" alt="Album cover" />
+          </div>
+
+          <div class="ed3-mp-marquee-pill" title="Huidig nummer">
+            <div class="ed3-mp-marquee-track" id="ed3MpMarqueeTrack"></div>
+          </div>
+        </div>
+
+        <div class="ed3-desktop-controls-bar">
+          <button class="ed3-pill-btn" id="ed3OpenQrBtn">
+            <span class="ed3-status-dot" id="ed3ConnDotDesktop"></span>
+            QR / KOPPEL GSM
+          </button>
+          <button class="ed3-pill-btn" id="ed3SwitchToPhoneBtn">
+            PHONE VIEW
+          </button>
+        </div>
+      </div>
+
+      <section class="ed3-carousel-stage" id="ed3CarouselStage" aria-label="Fotocarrousel van geselecteerd nummer">
+        <div class="ed3-carousel-track" id="ed3CarouselTrack"></div>
+      </section>
+    </main>
+
+    <!-- ====================================================================
+         SCHERM 2: GSM / PHONE VIEW (AFSTANDSBEDIENING / LIKED PLAYLIST)
+         ==================================================================== -->
+    <aside class="ed3-phone ed3-hidden" id="ed3PhoneView" aria-label="Phone View Playlist Controller">
+      <header class="ed3-phone-header">
+        <a class="ed3-phone-top-btn" href="../index.html?menu=open">WALK HOME</a>
+        <button class="ed3-phone-top-btn" id="ed3SwitchToDesktopBtn" title="Terug naar computerscherm">
+          <span class="ed3-status-dot" id="ed3ConnDotPhone"></span>
+          PHONE VIEW
+        </button>
+      </header>
+
+      <div class="ed3-phone-search-row">
+        <div class="ed3-phone-search-box">
+          <svg viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+          </svg>
+          <input
+            type="text"
+            class="ed3-phone-search-input"
+            id="ed3SearchInput"
+            placeholder="FIND SONG PLAYED WHILE WALKING"
+            autocomplete="off"
+          />
+        </div>
+        <button class="ed3-phone-sort-btn" id="ed3SortBtn">SORT</button>
+      </div>
+
+      <div class="ed3-phone-map-section">
+        <div class="ed3-ghent-map-card" aria-label="Kaart van Gent">
+          <svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">
+            <rect width="300" height="300" fill="#f7f7f7" />
+            <g stroke="#b8b8b8" stroke-width="0.9" fill="none">
+              <path d="M0,30 L300,55 M0,65 L300,90 M0,115 L300,105 M0,155 L300,148 M0,195 L300,205 M0,245 L300,235 M0,275 L300,285" />
+              <path d="M35,0 L50,300 M78,0 L65,300 M120,0 L132,300 M168,0 L158,300 M215,0 L225,300 M262,0 L250,300" />
+              <path d="M20,20 L140,140 L280,110 M40,260 L150,150 L270,270 M95,10 L185,165 L110,295" />
+              <circle cx="150" cy="148" r="34" />
+              <circle cx="150" cy="148" r="68" />
+              <circle cx="150" cy="148" r="108" />
+            </g>
+            <g stroke="#555555" stroke-width="3.2" fill="none" stroke-linecap="round">
+              <path d="M-10,122 Q65,112 108,136 T152,146 T205,118 T310,132" />
+              <path d="M136,-10 Q144,65 132,118 T152,188 T142,310" />
+              <path d="M92,132 Q84,185 112,218 T152,188" stroke-width="2" />
+            </g>
+            <g stroke="#111111" stroke-width="2.1" fill="none">
+              <path d="M84,68 C135,44 195,52 224,96 C248,134 236,196 196,226 C152,254 92,242 68,196 C46,154 54,92 84,68 Z" />
+              <path d="M0,148 L300,142" stroke-width="1.6" />
+              <path d="M150,0 L148,300" stroke-width="1.6" />
+              <path d="M45,255 L245,55" stroke-width="1.4" />
+            </g>
+            <circle cx="149" cy="146" r="4.5" fill="#000000" />
+          </svg>
+        </div>
+        <div class="ed3-map-caption">WALK IN GENT</div>
+      </div>
+
+      <div class="ed3-phone-meta-section">
+        <div class="ed3-phone-stat-line">HOURS WALKED IN GENT: 48:22</div>
+        <div class="ed3-phone-stat-line">LIKED SONGS</div>
+
+        <div class="ed3-phone-controls-row">
+          <div class="ed3-phone-scrubber-wrap">
+            <div class="ed3-phone-scrubber" id="ed3PhoneScrubber">
+              <div class="ed3-phone-scrubber-rail">
+                <div class="ed3-phone-scrubber-fill" id="ed3PhoneScrubberFill"></div>
+                <div class="ed3-phone-scrubber-thumb" id="ed3PhoneScrubberThumb"></div>
+              </div>
+            </div>
+            <div class="ed3-phone-time-row">
+              <span id="ed3PhoneElapsed">0:00</span>
+              <span id="ed3PhoneDuration">0:00</span>
+            </div>
+          </div>
+
+          <div class="ed3-phone-action-btns">
+            <button class="ed3-phone-shuffle-btn" id="ed3PhoneShuffleBtn" aria-label="Shuffle">
+              <svg viewBox="0 0 24 24">
+                <polyline points="16 3 21 3 21 8"></polyline>
+                <line x1="4" y1="20" x2="21" y2="3"></line>
+                <polyline points="21 16 21 21 16 21"></polyline>
+                <line x1="15" y1="15" x2="21" y2="21"></line>
+                <line x1="4" y1="4" x2="9" y2="9"></line>
+              </svg>
+            </button>
+
+            <button class="ed3-phone-main-play-btn" id="ed3PhoneMainPlayBtn" aria-label="Speel of pauzeer">
+              <svg id="ed3PhonePlayIcon" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"></polygon></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ed3-phone-tracklist" id="ed3PhoneTracklist"></div>
+    </aside>
+
+    <!-- ====================================================================
+         3. QR-CODE MODAL VOOR GSM KOPPELING
+         ==================================================================== -->
+    <div class="ed3-qr-modal-backdrop ed3-hidden" id="ed3QrModalBackdrop">
+      <div class="ed3-qr-modal" role="dialog" aria-modal="true" aria-labelledby="ed3QrTitle">
+        <button class="ed3-qr-close" id="ed3CloseQrBtn" aria-label="Sluiten">&times;</button>
+        <div class="ed3-qr-title" id="ed3QrTitle">KOPPEL JE GSM (TWEE SCHERMEN)</div>
+        <p class="ed3-qr-subtitle">
+          Scan deze QR-code met de camera van je gsm om de <strong>Phone View</strong> te openen en deze carrousel live te bedienen.
+        </p>
+
+        <div class="ed3-qr-box" id="ed3QrSvgContainer"></div>
+
+        <div class="ed3-qr-room-tag" id="ed3QrRoomLabel">SESSIE CODE: ----</div>
+
+        <div class="ed3-qr-url-input-wrap">
+          <label class="ed3-qr-url-label" for="ed3QrUrlInput">KOPPEL-URL (PAS AAN INDIEN LOKAAL IP NODIG IS):</label>
+          <input type="text" class="ed3-qr-url-input" id="ed3QrUrlInput" />
+        </div>
+
+        <p class="ed3-qr-hint" id="ed3QrHint"></p>
+      </div>
+    </div>
+  </div>
+
+  <script>window.SITE_ROOT = '../';</script>
+  <script src="../shared/media-data.js"></script>
+  <script src="../shared/sound-engine.js"></script>
+  <script src="qr-generator.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

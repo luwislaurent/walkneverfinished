@@ -1,0 +1,24 @@
+/* ==========================================================================
+   EDITIE-5/STYLE.CSS — Vormgeving voor EDITIE 5. SCROLL IS TIJD
+   ========================================================================== */
+.ed5-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.ed5-placeholder h1 {
+  font-size: clamp(1.6rem, 3.6vw, 3.6rem);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+
+.ed5-placeholder p {
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+}

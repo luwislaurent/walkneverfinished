@@ -1,0 +1,82 @@
+/* ==========================================================================
+   SHARED/BASE.CSS — Algemene reset, lettertypes, zwarte canvas & WALK HOME
+   ========================================================================== */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  background: #000000;
+  color: #ffffff;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.swash-t {
+  font-family: 'Gwendolyn', cursive;
+  font-weight: 700;
+  font-size: 1.75em;
+  line-height: 0;
+  letter-spacing: -0.15em;
+  text-transform: none;
+  display: inline;
+}
+
+.swash-w {
+  font-family: 'Gwendolyn', cursive;
+  font-weight: 700;
+  font-size: 1.65em;
+  line-height: 0;
+  letter-spacing: -0.10em;
+  text-transform: none;
+}
+
+.stage-view {
+  position: fixed;
+  inset: 0;
+  background: #000000;
+  overflow: hidden;
+}
+
+.walk-home-btn {
+  position: fixed;
+  top: 18px;
+  left: 18px;
+  z-index: 40;
+  background: none;
+  border: none;
+  color: #ffffff;
+  text-decoration: none;
+  opacity: 1;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: clamp(1.05rem, 1.75vw, 1.75rem);
+  font-weight: 700;
+  letter-spacing: -0.07em;
+  line-height: 1;
+  text-transform: uppercase;
+  cursor: pointer;
+  padding: 4px 6px;
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  transform-origin: left center;
+  will-change: transform, opacity;
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.walk-home-btn:hover {
+  opacity: 0.8;
+  transform: scale(1.015);
+}
+
+.walk-home-btn:active {
+  opacity: 0.68;
+  transform: scale(0.995);
+  transition-duration: 0.08s;
+}

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>THE WALK THAT NEVER STOPS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Gwendolyn:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="shared/base.css" />
+  <link rel="stylesheet" href="menu.css" />
+</head>
+<body>
+
+  <!-- =========================================================
+       STARTSCHERM
+       ========================================================= -->
+  <section class="landing-screen" id="landing-screen">
+    <h1 class="hero-headline">
+      <span class="hero-line"><span class="swash-t">T</span>HE<span class="mobile-break"> </span>WALK<span class="mobile-break"> </span>THAT</span>
+      <span class="hero-line">NEVER<span class="mobile-break"> </span>STOPS</span>
+    </h1>
+
+    <button class="walk-with-me-btn" id="enter-site-btn">
+      <span class="swash-w">W</span>ALK WITH ME
+    </button>
+  </section>
+
+  <!-- =========================================================
+       HOME / MENU VIEW (OVERZICHT VAN ALLE 8 EDITIES)
+       ========================================================= -->
+  <section class="menu-overlay" id="menu-view">
+    <div class="menu-walker-layer" id="menu-walker-layer">
+      <div class="mini-shoe-word on-ground" id="menu-shoe-left">WALK</div>
+      <div class="mini-shoe-word on-ground" id="menu-shoe-right">WALK</div>
+    </div>
+
+    <div class="menu-left" id="menu-left">
+      <h2 class="menu-stack-title">
+        <span class="line"><span class="swash-t">T</span>HE</span>
+        <span class="line">WALK</span>
+        <span class="line">THAT</span>
+        <span class="line">NEVER</span>
+        <span class="line">STOPS</span>
+      </h2>
+    </div>
+
+    <div class="menu-right" id="menu-right">
+      <div class="menu-walk-arena" id="menu-walk-arena"></div>
+
+      <div class="edition-list" id="edition-list">
+        <!-- EDITIE 1: DE TEXT -->
+        <div class="edition-row" data-index="1">
+          <div class="edition-header">EDITIE 1. DE TEXT</div>
+          <div class="edition-preview">
+            <div class="preview-auto-walk" id="preview-auto-walk">
+              <div class="preview-shoe-word on-ground" id="prev-shoe-left">WALK</div>
+              <div class="preview-shoe-word on-ground" id="prev-shoe-right">WALK</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- EDITIE 2: HET BEELD -->
+        <div class="edition-row" data-index="2">
+          <div class="edition-header">EDITIE 2. HET BEELD</div>
+          <div class="edition-preview">
+            <div class="preview-carousel">
+              <div class="preview-carousel-track">
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+                <div class="preview-outline-card"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- EDITIE 3: TWEE SCHERMEN -->
+        <div class="edition-row" data-index="3">
+          <div class="edition-header">EDITIE 3. TWEE SCHERMEN</div>
+          <div class="edition-preview">
+            <div class="preview-two-screens">
+              <div class="prev-screen-desktop">
+                <div class="prev-screen-player"></div>
+                <div class="prev-screen-cards">
+                  <span></span><span></span><span></span>
+                </div>
+              </div>
+              <div class="prev-screen-link">
+                <span class="prev-pulse-dot"></span>
+              </div>
+              <div class="prev-screen-phone">
+                <div class="prev-phone-map"></div>
+                <div class="prev-phone-bars">
+                  <span></span><span></span><span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- EDITIE 4: DE HANDELING -->
+        <div class="edition-row" data-index="4">
+          <div class="edition-header">EDITIE 4. DE HANDELING</div>
+          <div class="edition-preview">
+            <canvas class="preview-corridor" id="preview-corridor-canvas"></canvas>
+          </div>
+        </div>
+
+        <!-- EDITIE 5: SCROLL IS TIJD -->
+        <div class="edition-row" data-index="5">
+          <div class="edition-header">EDITIE 5. SCROLL IS TIJD</div>
+          <div class="edition-preview">
+            <div class="preview-time-scroll">
+              <div class="prev-time-horizon"></div>
+              <div class="prev-time-track">
+                <span>00:00</span><span>00:15</span><span>00:30</span><span>00:45</span><span>01:00</span>
+                <span>00:00</span><span>00:15</span><span>00:30</span><span>00:45</span><span>01:00</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- EDITIE 6: DE PLAATS -->
+        <div class="edition-row" data-index="6">
+          <div class="edition-header">EDITIE 6. DE PLAATS</div>
+          <div class="edition-preview">
+            <canvas class="preview-place-canvas" id="preview-place-canvas"></canvas>
+          </div>
+        </div>
+
+        <!-- EDITIE 7: WEGEWANDELD -->
+        <div class="edition-row" data-index="7">
+          <div class="edition-header">EDITIE 7. WEGEWANDELD</div>
+          <div class="edition-preview">
+            <div class="preview-walked-away">
+              <span class="prev-away-word w1">WALK</span>
+              <span class="prev-away-word w2">WALK</span>
+              <span class="prev-away-word w3">WALK</span>
+              <span class="prev-away-word w4">WALK</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- EDITIE 8: HET GEDRAG -->
+        <div class="edition-row" data-index="8">
+          <div class="edition-header">EDITIE 8. HET GEDRAG</div>
+          <div class="edition-preview">
+            <div class="preview-behavior">
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="shared/sound-engine.js"></script>
+  <script src="menu.js"></script>
+</body>
+</html>

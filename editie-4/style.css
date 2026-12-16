@@ -1,0 +1,149 @@
+/* ==========================================================================
+   EDITIE-4/STYLE.CSS — Editie 4: De Handeling (WebGL eenpuntsperspectief-gang)
+   ========================================================================== */
+.stage3-view {
+  background: #000000;
+  color: #ffffff;
+  cursor: ns-resize;
+}
+
+.stage3-view.can-click-wall {
+  cursor: pointer;
+}
+
+#corridor-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  transition: filter 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.42s ease;
+}
+
+.stage3-view.corridor-detail-open #corridor-canvas {
+  filter: blur(4px) brightness(0.45);
+}
+
+.corridor-local-notice {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  padding: 10px 16px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.85);
+  text-align: center;
+  max-width: 90vw;
+}
+
+.corridor-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.42);
+  z-index: 20;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.corridor-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.corridor-focus {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 28;
+  display: flex;
+  align-items: flex-end;
+  gap: 2.6vw;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.corridor-focus.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.corridor-image-box {
+  height: 76vh;
+  aspect-ratio: 3 / 4;
+  background: #141414;
+  flex-shrink: 0;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.85);
+  will-change: transform, opacity;
+  transition: transform 0.46s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.corridor-image-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: grayscale(100%) contrast(1.08);
+}
+
+.corridor-meta {
+  width: 19vw;
+  max-width: 265px;
+  padding-bottom: 0.4vh;
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.12s,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.12s;
+}
+
+.corridor-focus.open .corridor-meta {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.detail-index {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+  margin-bottom: 12px;
+}
+
+.detail-note {
+  font-size: clamp(0.95rem, 1.15vw, 1.15rem);
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: -0.015em;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+@media (max-width: 768px) {
+  .corridor-focus {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    width: 82vw;
+  }
+
+  .corridor-image-box {
+    width: 82vw;
+    height: auto;
+    max-height: 56vh;
+  }
+
+  .corridor-meta {
+    width: 100%;
+    max-width: none;
+  }
+}
