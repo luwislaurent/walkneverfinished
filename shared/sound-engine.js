@@ -7,14 +7,18 @@ class WalkSoundEngine {
     this.masterGain = null;
     this.hallConvolver = null;
     this.hallWetGain = null;
+    this.compressor = null;
     this.heelStepCount = 0;
+    this.unlockedOnce = false;
   }
 
   unlock() {
+    let created = false;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
+      created = true;
 
       const compressor = this.ctx.createDynamicsCompressor();
       compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
@@ -31,24 +35,42 @@ class WalkSoundEngine {
       this.compressor = compressor;
 
       this.hallConvolver = this.ctx.createConvolver();
-      this.hallConvolver.buffer = this.createWideHallImpulse(1.28, 3.05);
+      this.hallConvolver.buffer = this.createWideHallImpulse(1.1, 3.2);
 
       const hallFilter = this.ctx.createBiquadFilter();
       hallFilter.type = 'bandpass';
-      hallFilter.frequency.setValueAtTime(1450, this.ctx.currentTime);
-      hallFilter.Q.setValueAtTime(0.65, this.ctx.currentTime);
+      hallFilter.frequency.setValueAtTime(1350, this.ctx.currentTime);
+      hallFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
 
       this.hallWetGain = this.ctx.createGain();
-      this.hallWetGain.gain.setValueAtTime(0.28, this.ctx.currentTime);
+      this.hallWetGain.gain.setValueAtTime(0.10, this.ctx.currentTime);
 
       this.hallConvolver.connect(hallFilter);
       hallFilter.connect(this.hallWetGain);
       this.hallWetGain.connect(this.compressor);
     }
 
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().then(() => {
+        this.playSilentUnlockPulse();
+        this.unlockedOnce = true;
+      }).catch(() => {});
+    } else if (created || !this.unlockedOnce) {
+      this.playSilentUnlockPulse();
+      this.unlockedOnce = true;
     }
+  }
+
+  playSilentUnlockPulse() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.01);
   }
 
   createWideHallImpulse(durationSec, decayPower) {
@@ -57,11 +79,11 @@ class WalkSoundEngine {
     const impulse = this.ctx.createBuffer(2, length, rate);
 
     const earlyReflections = [
-      { time: 0.036, gainL: 0.56, gainR: 0.20 },
-      { time: 0.055, gainL: 0.20, gainR: 0.54 },
-      { time: 0.090, gainL: 0.36, gainR: 0.35 },
-      { time: 0.135, gainL: 0.24, gainR: 0.26 },
-      { time: 0.182, gainL: 0.16, gainR: 0.15 }
+      { time: 0.036, gainL: 0.42, gainR: 0.16 },
+      { time: 0.055, gainL: 0.16, gainR: 0.40 },
+      { time: 0.090, gainL: 0.26, gainR: 0.25 },
+      { time: 0.135, gainL: 0.16, gainR: 0.18 },
+      { time: 0.182, gainL: 0.10, gainR: 0.10 }
     ];
 
     for (let ch = 0; ch < 2; ch++) {
@@ -74,7 +96,7 @@ class WalkSoundEngine {
           continue;
         }
         const env = Math.pow(1 - t, decayPower);
-        data[i] = (Math.random() * 2 - 1) * env * 0.32;
+        data[i] = (Math.random() * 2 - 1) * env * 0.24;
       }
 
       earlyReflections.forEach(ref => {
@@ -91,16 +113,17 @@ class WalkSoundEngine {
   }
 
   playCarouselClick() {
+    if (!this.ctx) this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
-    const duration = 0.014;
+    const duration = 0.015;
 
     const bufferSize = Math.floor(this.ctx.sampleRate * duration);
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      const env = Math.pow(1 - i / bufferSize, 3.2);
+      const env = Math.pow(1 - i / bufferSize, 3.0);
       data[i] = (Math.random() * 2 - 1) * env;
     }
 
@@ -109,11 +132,11 @@ class WalkSoundEngine {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(2100, now);
-    filter.Q.setValueAtTime(2.4, now);
+    filter.frequency.setValueAtTime(2200, now);
+    filter.Q.setValueAtTime(2.5, now);
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.setValueAtTime(0.11, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     noise.connect(filter);
@@ -124,6 +147,7 @@ class WalkSoundEngine {
   }
 
   playDryStep(isLeftFoot = true, volumeScale = 1.0) {
+    if (!this.ctx) this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
@@ -171,6 +195,7 @@ class WalkSoundEngine {
   }
 
   playJumpLanding() {
+    if (!this.ctx) this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
@@ -231,29 +256,30 @@ class WalkSoundEngine {
   }
 
   playHallHeelStep(isLeftFoot = true, paceNorm = 0) {
+    if (!this.ctx) this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
     this.heelStepCount = (this.heelStepCount + 1) % 12;
 
     const profiles = [
-      { tipFreq: 1920, clickFreq: 3250, q: 3.4, toeMix: 0.90, weight: 1.00 },
-      { tipFreq: 1640, clickFreq: 2780, q: 2.6, toeMix: 1.12, weight: 0.94 },
-      { tipFreq: 2080, clickFreq: 3480, q: 3.8, toeMix: 0.78, weight: 0.96 },
-      { tipFreq: 1550, clickFreq: 2560, q: 2.3, toeMix: 1.18, weight: 1.04 },
-      { tipFreq: 1840, clickFreq: 3060, q: 3.0, toeMix: 0.95, weight: 0.92 },
-      { tipFreq: 1730, clickFreq: 2920, q: 2.9, toeMix: 1.05, weight: 1.02 }
+      { tipFreq: 1650, clickFreq: 2650, q: 3.0, toeMix: 0.90, weight: 1.00 },
+      { tipFreq: 1450, clickFreq: 2350, q: 2.5, toeMix: 1.12, weight: 0.94 },
+      { tipFreq: 1750, clickFreq: 2850, q: 3.4, toeMix: 0.78, weight: 0.96 },
+      { tipFreq: 1380, clickFreq: 2200, q: 2.2, toeMix: 1.18, weight: 1.04 },
+      { tipFreq: 1580, clickFreq: 2550, q: 2.8, toeMix: 0.95, weight: 0.92 },
+      { tipFreq: 1520, clickFreq: 2450, q: 2.7, toeMix: 1.05, weight: 1.02 }
     ];
     const profile = profiles[(this.heelStepCount + (Math.random() > 0.55 ? 1 : 0)) % profiles.length];
 
     const microPitch = 0.96 + Math.random() * 0.08;
-    const speedBrightness = 0.95 + paceNorm * 0.14;
+    const speedBrightness = 0.95 + paceNorm * 0.12;
     const pitchMult = (isLeftFoot ? 0.94 : 1.05) * microPitch * speedBrightness;
 
     const stepAccent = 0.86 + Math.random() * 0.22;
-    const energy = (0.26 + paceNorm * 0.12) * profile.weight * stepAccent;
+    const energy = (0.09 + paceNorm * 0.05) * profile.weight * stepAccent;
 
-    const hallSendAmount = 0.56 - paceNorm * 0.20;
+    const hallSendAmount = 0.22 - paceNorm * 0.08;
 
     const dryNode = this.ctx.createGain();
     dryNode.gain.setValueAtTime(1.0, now);
@@ -265,7 +291,7 @@ class WalkSoundEngine {
 
     const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
     if (panner) {
-      const panSpread = (isLeftFoot ? -0.17 : 0.17) + (Math.random() - 0.5) * 0.05;
+      const panSpread = (isLeftFoot ? -0.15 : 0.15) + (Math.random() - 0.5) * 0.05;
       panner.pan.setValueAtTime(panSpread, now);
       panner.connect(dryNode);
       panner.connect(wetSend);
@@ -273,12 +299,12 @@ class WalkSoundEngine {
     const outNode = panner || dryNode;
 
     const tipOsc = this.ctx.createOscillator();
-    tipOsc.type = this.heelStepCount % 3 === 0 ? 'sine' : 'triangle';
+    tipOsc.type = 'sine';
     tipOsc.frequency.setValueAtTime(profile.tipFreq * pitchMult, now);
-    tipOsc.frequency.exponentialRampToValueAtTime(480 * pitchMult, now + 0.015);
+    tipOsc.frequency.exponentialRampToValueAtTime(420 * pitchMult, now + 0.015);
 
     const tipGain = this.ctx.createGain();
-    tipGain.gain.setValueAtTime(0.22 * energy, now);
+    tipGain.gain.setValueAtTime(0.14 * energy, now);
     tipGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
 
     tipOsc.connect(tipGain);
@@ -286,7 +312,7 @@ class WalkSoundEngine {
     tipOsc.start(now);
     tipOsc.stop(now + 0.022);
 
-    const clickDur = 0.013;
+    const clickDur = 0.012;
     const clickBufSize = Math.floor(this.ctx.sampleRate * clickDur);
     const clickBuf = this.ctx.createBuffer(1, clickBufSize, this.ctx.sampleRate);
     const clickData = clickBuf.getChannelData(0);
@@ -304,7 +330,7 @@ class WalkSoundEngine {
     clickFilter.Q.setValueAtTime(profile.q, now);
 
     const clickGain = this.ctx.createGain();
-    clickGain.gain.setValueAtTime(0.24 * energy, now);
+    clickGain.gain.setValueAtTime(0.15 * energy, now);
     clickGain.gain.exponentialRampToValueAtTime(0.0001, now + clickDur);
 
     clickNoise.connect(clickFilter);
@@ -314,36 +340,22 @@ class WalkSoundEngine {
 
     const floorOsc = this.ctx.createOscillator();
     floorOsc.type = 'sine';
-    floorOsc.frequency.setValueAtTime((195 + paceNorm * 22) * pitchMult, now);
-    floorOsc.frequency.exponentialRampToValueAtTime(68 * pitchMult, now + 0.036);
+    floorOsc.frequency.setValueAtTime((175 + paceNorm * 18) * pitchMult, now);
+    floorOsc.frequency.exponentialRampToValueAtTime(62 * pitchMult, now + 0.036);
 
     const floorGain = this.ctx.createGain();
-    floorGain.gain.setValueAtTime((0.18 - paceNorm * 0.04) * energy, now);
+    floorGain.gain.setValueAtTime((0.16 - paceNorm * 0.03) * energy, now);
     floorGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
 
     floorOsc.connect(floorGain);
     floorGain.connect(outNode);
     floorOsc.start(now);
     floorOsc.stop(now + 0.045);
-
-    const toeJitter = (Math.random() - 0.5) * 0.007;
-    const toeDelay = Math.max(0.011, 0.050 - paceNorm * 0.036 + toeJitter);
-    const toeTime = now + toeDelay;
-
-    const toeOsc = this.ctx.createOscillator();
-    toeOsc.type = 'sine';
-    toeOsc.frequency.setValueAtTime((780 + Math.random() * 90) * pitchMult, toeTime);
-    toeOsc.frequency.exponentialRampToValueAtTime(270 * pitchMult, toeTime + 0.018);
-
-    const toeGain = this.ctx.createGain();
-    toeGain.gain.setValueAtTime((0.13 - paceNorm * 0.04) * energy * profile.toeMix, toeTime);
-    toeGain.gain.exponentialRampToValueAtTime(0.0001, toeTime + 0.022);
-
-    toeOsc.connect(toeGain);
-    toeGain.connect(outNode);
-    toeOsc.start(toeTime);
-    toeOsc.stop(toeTime + 0.026);
   }
 }
 
 const soundEngine = new WalkSoundEngine();
+
+['pointerdown', 'touchstart', 'click', 'keydown'].forEach((evtName) => {
+  window.addEventListener(evtName, () => soundEngine.unlock(), { passive: true });
+});
