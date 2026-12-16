@@ -1127,3 +1127,27 @@
   padding: 8px 10px;
   background: rgba(255, 255, 255, 0.06);
 }
+/* Fix: soepel vegen op GSM/LAPTOP slider + laptop audio-activatie knop */
+.ed3-phone .device-slider-pill {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ed3-audio-unlock-btn {
+  background: #ffffff;
+  color: #000000;
+  border: none;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 6px 10px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.ed3-audio-unlock-btn:hover {
+  opacity: 0.85;
+}
