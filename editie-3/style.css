@@ -190,6 +190,25 @@
   box-shadow: 0 0 6px rgba(74, 222, 128, 0.85);
 }
 
+.ed3-audio-unlock-btn {
+  background: #ffffff;
+  color: #000000;
+  border: none;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 7px 11px;
+  border-radius: 3px;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+}
+
+.ed3-audio-unlock-btn:hover {
+  opacity: 0.85;
+}
+
 .ed3-carousel-stage {
   position: relative;
   width: 100vw;
@@ -232,7 +251,7 @@
 }
 
 /* ==========================================================================
-   2. PHONE VIEW — iPhone 16 · Stand 1, 2 & 3 (strict gescoped in .ed3-phone)
+   2. PHONE VIEW — iPhone 16 · Stand 1, 2 & 3 (zonder apparaat-sliders)
    ========================================================================== */
 .ed3-phone {
   position: fixed;
@@ -647,7 +666,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   cursor: pointer;
 }
 
@@ -708,65 +727,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.ed3-phone .device-slider-pill {
-  position: relative;
-  display: inline-grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  width: 68px;
-  height: 28px;
-  padding: 2px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.34);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.ed3-phone .device-slider-thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: calc(50% - 2px);
-  height: calc(100% - 4px);
-  border-radius: 999px;
-  background: #ffffff;
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-.ed3-phone .device-slider-pill.is-laptop .device-slider-thumb {
-  transform: translateX(100%);
-}
-
-.ed3-phone .device-slot-btn {
-  position: relative;
-  z-index: 1;
-  height: 100%;
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.65);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: color 0.18s ease;
-}
-
-.ed3-phone .device-slot-btn.is-active {
-  color: #061b0b;
-}
-
-.ed3-phone .device-slot-btn svg {
-  width: 13px;
-  height: 13px;
-  stroke: currentColor;
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .ed3-phone .mini-play-btn {
@@ -919,8 +879,7 @@
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-end;
 }
 
 .ed3-phone .sheet-collapse-btn {
@@ -1126,28 +1085,4 @@
   border: 1px solid rgba(255, 255, 255, 0.35);
   padding: 8px 10px;
   background: rgba(255, 255, 255, 0.06);
-}
-/* Fix: soepel vegen op GSM/LAPTOP slider + laptop audio-activatie knop */
-.ed3-phone .device-slider-pill {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.ed3-audio-unlock-btn {
-  background: #ffffff;
-  color: #000000;
-  border: none;
-  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 6px 10px;
-  border-radius: 2px;
-  cursor: pointer;
-}
-
-.ed3-audio-unlock-btn:hover {
-  opacity: 0.85;
 }
