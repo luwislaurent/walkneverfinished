@@ -1,9 +1,10 @@
 /* ==========================================================================
-   HIER PAS JE DE VIERKANTE FOTO OP HET GSM-SCHERMPJE AAN
-   1. Sleep je foto in de map:  covers/
-   2. Vul hieronder de exacte bestandsnaam in (hoofdlettergevoelig op GitHub!)
+   VERSIE V4 — ENKEL AUDIO OP LAPTOP + RUSTIGE AUTO-CARROUSEL
+   1. Vierkante foto op gsm: sleep in covers/ en zet hier de exacte naam neer
+   2. Snelheid auto-carrousel: foto's per seconde (0.10 = ~1 foto per 10 sec, 0 = uit)
    ========================================================================== */
 const GHENT_MAP_IMAGE_NAME = 'gent-kaart.jpg';
+const CAROUSEL_AUTO_SPEED = 0.10;
 
 /* ==========================================================================
    EDITIE-3/SCRIPT.JS — Editie 3: Twee Schermen
@@ -48,10 +49,14 @@ class EditionThreeController {
     this.synthInterval = null;
     this.masterGain = null;
 
-    // Carrousel
+    // Carrousel (inclusief rustige auto-drift op laptop)
     this.carouselPos = 0;
     this.carouselTargetPos = 0;
     this.lastDetentIndex = 0;
+    this.autoScrollPauseUntil = performance.now() + 900;
+    this.lastCarouselFrameTime = null;
+    this.autoScrollPauseUntil = 0;
+    this.lastManualMoveAt = -9999;
     this.isDraggingCarousel = false;
     this.dragStartX = 0;
     this.dragStartPos = 0;
@@ -88,7 +93,9 @@ class EditionThreeController {
   }
 
   isDesktopAudioOwner() {
-    return this.role === 'desktop';
+    if (this.role !== 'desktop') return false;
+    const urlRole = new URLSearchParams(window.location.search).get('role');
+    return urlRole !== 'phone';
   }
 
   generateRoomId() {
@@ -629,10 +636,16 @@ class EditionThreeController {
     this.attachScrubber(this.sheetScrubber);
 
     const getSpacing = () => Math.min(window.innerWidth * 0.298, 442);
+    const pauseAutoScroll = (ms = 2600) => {
+      const now = performance.now();
+      this.autoScrollPauseUntil = now + ms;
+      this.lastManualMoveAt = now;
+    };
     this.carouselStage.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
       clearTimeout(this.wheelSnapTimeout);
+      pauseAutoScroll();
       this.isDraggingCarousel = true;
       this.dragStartX = e.clientX;
       this.dragStartPos = this.carouselPos;
@@ -647,6 +660,7 @@ class EditionThreeController {
       const now = performance.now();
       const dt = Math.max(1, now - this.lastDragTime);
       const sp = getSpacing();
+      pauseAutoScroll();
       this.dragDistance = Math.abs(e.clientX - this.dragStartX);
       this.carouselPos = this.dragStartPos - (e.clientX - this.dragStartX) / sp;
       this.carouselTargetPos = this.carouselPos;
@@ -657,6 +671,7 @@ class EditionThreeController {
     const endDrag = (e) => {
       if (!this.isDraggingCarousel) return;
       this.isDraggingCarousel = false;
+      pauseAutoScroll();
       try { if (e && this.carouselStage.hasPointerCapture(e.pointerId)) this.carouselStage.releasePointerCapture(e.pointerId); } catch (err) {}
       if (this.dragDistance < 8 && e && typeof e.clientX === 'number') {
         const vw = window.innerWidth;
@@ -673,6 +688,7 @@ class EditionThreeController {
     this.carouselStage.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
+      pauseAutoScroll();
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       this.carouselTargetPos += delta / (getSpacing() * 1.15);
       this.wheelDeltaAccum += delta;
@@ -687,8 +703,8 @@ class EditionThreeController {
 
     window.addEventListener('keydown', (e) => {
       if (document.activeElement === this.searchInput || document.activeElement === this.qrUrlInput) return;
-      if (e.key === 'ArrowLeft') this.carouselTargetPos = Math.round(this.carouselTargetPos) - 1;
-      if (e.key === 'ArrowRight') this.carouselTargetPos = Math.round(this.carouselTargetPos) + 1;
+      if (e.key === 'ArrowLeft') { pauseAutoScroll(); this.carouselTargetPos = Math.round(this.carouselTargetPos) - 1; }
+      if (e.key === 'ArrowRight') { pauseAutoScroll(); this.carouselTargetPos = Math.round(this.carouselTargetPos) + 1; }
       if (e.key === ' ') { e.preventDefault(); this.togglePlay(true); }
     });
 
@@ -964,17 +980,32 @@ class EditionThreeController {
   }
 
   startCarouselLoop() {
-    const tick = () => {
-      if (!this.isDraggingCarousel) {
-        const diff = this.carouselTargetPos - this.carouselPos;
-        this.carouselPos = Math.abs(diff) > 0.0005 ? this.carouselPos + diff * 0.16 : this.carouselTargetPos;
+    const tick = (now) => {
+      const ts = typeof now === 'number' ? now : performance.now();
+      if (this.lastCarouselFrameTime === null) this.lastCarouselFrameTime = ts;
+      const dt = Math.min(0.05, Math.max(0, (ts - this.lastCarouselFrameTime) / 1000));
+      this.lastCarouselFrameTime = ts;
+
+      if (this.isDesktopAudioOwner()) {
+        if (!this.isDraggingCarousel) {
+          if (CAROUSEL_AUTO_SPEED > 0 && ts >= this.autoScrollPauseUntil) {
+            this.carouselPos += CAROUSEL_AUTO_SPEED * dt;
+            this.carouselTargetPos = this.carouselPos;
+          } else {
+            const diff = this.carouselTargetPos - this.carouselPos;
+            this.carouselPos = Math.abs(diff) > 0.0005 ? this.carouselPos + diff * 0.16 : this.carouselTargetPos;
+          }
+        }
+        const detent = Math.round(this.carouselPos);
+        if (detent !== this.lastDetentIndex) {
+          this.lastDetentIndex = detent;
+          // Klikgeluid alleen bij handmatig swipen, scrollen of pijltjes, niet tijdens vanzelf glijden
+          if ((ts - this.lastManualMoveAt) < 2000 && typeof soundEngine !== 'undefined') {
+            soundEngine.playCarouselClick();
+          }
+        }
+        this.layoutCarouselSlides();
       }
-      const detent = Math.round(this.carouselPos);
-      if (detent !== this.lastDetentIndex) {
-        this.lastDetentIndex = detent;
-        if (this.isDesktopAudioOwner() && typeof soundEngine !== 'undefined') soundEngine.playCarouselClick();
-      }
-      this.layoutCarouselSlides();
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
