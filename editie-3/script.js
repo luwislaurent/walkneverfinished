@@ -6,7 +6,8 @@
 const GHENT_MAP_IMAGE_NAME = 'gent-kaart.jpg';
 
 /* ==========================================================================
-   EDITIE-3/SCRIPT.JS — Editie 3: Twee Schermen (Desktop + Phone View + QR)
+   EDITIE-3/SCRIPT.JS — Editie 3: Twee Schermen
+   Audio speelt UITSLUITEND op de computer (desktop). De gsm is afstandsbediening.
    ========================================================================== */
 class EditionThreeController {
   constructor(playlist) {
@@ -18,7 +19,6 @@ class EditionThreeController {
     this.isShuffle = false;
     this.hasSelectedSong = false;
     this.isExpanded = false;
-    this.audioTarget = 'phone';
     this.elapsedSec = 0;
     this.pendingSeekSec = null;
     this.sortMode = 0;
@@ -26,13 +26,11 @@ class EditionThreeController {
     this.isScrubbing = false;
     this.lastSeekBroadcastTime = 0;
     this.lastHeartbeatTime = 0;
-    this.lastTargetSwitchAt = 0;
-    this.lastSliderHandledAt = 0;
     this.msgCounter = 0;
     this.seenMsgIds = new Set();
     this.reconnectTimer = null;
 
-    // Web Audio API speler voor de laptop (voorkomt remote autoplay-blokkades)
+    // Web Audio API speler voor de computer (voorkomt remote autoplay-blokkades)
     this.desktopAudioCtx = null;
     this.desktopGain = null;
     this.desktopSourceNode = null;
@@ -42,6 +40,13 @@ class EditionThreeController {
     this.desktopPlayStartCtxTime = 0;
     this.desktopPlayStartOffset = 0;
     this.desktopPlayRequestId = 0;
+
+    // HTML5 Audio fallback uitsluitend op de computer
+    this.audioEl = null;
+    this.useSynthFallback = false;
+    this.audioCtx = null;
+    this.synthInterval = null;
+    this.masterGain = null;
 
     // Carrousel
     this.carouselPos = 0;
@@ -64,28 +69,26 @@ class EditionThreeController {
     this.roomId = params.get('room') || this.generateRoomId();
     this.isConnected = false;
 
-    // HTML5 Audio voor gsm (en fallback voor laptop)
-    this.audioEl = new Audio();
-    this.audioEl.preload = 'auto';
-    this.audioEl.setAttribute('playsinline', '');
-    this.useSynthFallback = false;
-    this.audioCtx = null;
-    this.synthInterval = null;
-    this.masterGain = null;
-
     this.cacheDOM();
+    if (this.role === 'desktop') {
+      this.ensureDesktopAudioEl();
+    }
     this.ensureUnlockBanner();
     this.loadGhentMapImage();
     this.bindEvents();
-    this.setupAudioHandlers();
     this.initSyncChannels();
+    this.startProgressTimer();
     this.startCarouselLoop();
 
     this.applyViewMode(this.role);
-    this.loadTrack(0, false, false);
+    this.loadTrack(0, false, false, 0);
     this.renderPhoneTracklist();
     this.syncPhonePlayerUI();
     this.updateQrModalContent();
+  }
+
+  isDesktopAudioOwner() {
+    return this.role === 'desktop';
   }
 
   generateRoomId() {
@@ -141,7 +144,6 @@ class EditionThreeController {
       btn.id = 'ed3AudioUnlockBtn';
       btn.className = 'ed3-audio-unlock-btn ed3-hidden';
       btn.textContent = 'KLIK VOOR AUDIO OP LAPTOP';
-      btn.style.cssText = "background:#fff;color:#000;border:none;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;padding:7px 11px;border-radius:3px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,0.6);";
       cluster.appendChild(btn);
     }
     this.audioUnlockBtn = btn;
@@ -150,16 +152,49 @@ class EditionThreeController {
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
       this.unlockDesktopAudio();
       this.setUnlockBannerVisible(false);
-      this.syncLocalAudioPlayback();
+      this.syncDesktopAudio();
     });
   }
 
   setUnlockBannerVisible(visible) {
     if (!this.audioUnlockBtn) return;
-    this.audioUnlockBtn.classList.toggle('ed3-hidden', !(visible && this.role === 'desktop'));
+    this.audioUnlockBtn.classList.toggle('ed3-hidden', !(visible && this.isDesktopAudioOwner()));
+  }
+
+  /* HTML5 Audio element wordt pas aangemaakt op de computer (nooit op de gsm) */
+  ensureDesktopAudioEl() {
+    if (this.audioEl) return this.audioEl;
+    const el = new Audio();
+    el.preload = 'auto';
+    el.addEventListener('error', () => {
+      if (!el.src || !this.isDesktopAudioOwner()) return;
+      if (!this.desktopBufferFailed.has(this.currentTrackIndex)) return;
+      this.useSynthFallback = true;
+      if (this.isPlaying) this.startSynthLoop();
+    });
+    el.addEventListener('loadedmetadata', () => {
+      if (!this.isDesktopAudioOwner() || this.audioElTrackIndex !== this.currentTrackIndex) return;
+      if (!el.duration || Number.isNaN(el.duration)) return;
+      const track = this.playlist[this.currentTrackIndex];
+      track.durationSec = Math.round(el.duration);
+      track.durationLabel = this.formatTime(track.durationSec);
+      this.updateScrubberUI();
+    });
+    el.addEventListener('canplay', () => {
+      if (!this.isDesktopAudioOwner() || this.audioElTrackIndex !== this.currentTrackIndex) return;
+      this.useSynthFallback = false;
+      this.stopSynthLoop();
+    });
+    el.addEventListener('ended', () => {
+      if (!this.isDesktopAudioOwner() || this.desktopSourceNode) return;
+      this.nextSong(true);
+    });
+    this.audioEl = el;
+    return el;
   }
 
   ensureDesktopAudioContext() {
+    if (!this.isDesktopAudioOwner()) return null;
     if (!this.desktopAudioCtx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
@@ -172,24 +207,25 @@ class EditionThreeController {
   }
 
   unlockDesktopAudio() {
-    if (this.role !== 'desktop') return;
+    if (!this.isDesktopAudioOwner()) return;
     const ctx = this.ensureDesktopAudioContext();
     if (ctx) {
-      if (ctx.state === 'suspended') {
-        ctx.resume().then(() => {
-          this.setUnlockBannerVisible(false);
-          if (this.isPlaying && this.shouldPlayAudioHere() && !this.desktopSourceNode && this.audioEl.paused) {
-            this.syncLocalAudioPlayback();
-          }
-        }).catch(() => {});
-      }
+      // Synchroon resume + 1-sample stil buffer in hetzelfde click/tap event (nodig voor Safari)
+      try {
+        if (ctx.state === 'suspended') {
+          ctx.resume().then(() => {
+            this.setUnlockBannerVisible(false);
+            if (this.isPlaying && !this.desktopSourceNode && (!this.audioEl || this.audioEl.paused)) {
+              this.syncDesktopAudio();
+            }
+          }).catch(() => {});
+        }
+        const s = ctx.createBufferSource();
+        s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        s.connect(ctx.destination);
+        s.start(0);
+      } catch (e) {}
       if (ctx.state === 'running') {
-        try {
-          const s = ctx.createBufferSource();
-          s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-          s.connect(ctx.destination);
-          s.start(0);
-        } catch (e) {}
         this.setUnlockBannerVisible(false);
       }
     }
@@ -211,7 +247,7 @@ class EditionThreeController {
   }
 
   prefetchDesktopBuffer(trackIndex) {
-    if (this.role !== 'desktop') return Promise.resolve(null);
+    if (!this.isDesktopAudioOwner()) return Promise.resolve(null);
     if (this.desktopBuffers.has(trackIndex)) return Promise.resolve(this.desktopBuffers.get(trackIndex));
     if (this.desktopBufferFailed.has(trackIndex)) return Promise.reject(new Error('failed'));
     if (this.desktopBufferPromises.has(trackIndex)) return this.desktopBufferPromises.get(trackIndex);
@@ -228,7 +264,19 @@ class EditionThreeController {
         this.desktopBufferPromises.delete(trackIndex);
         track.durationSec = Math.round(decoded.duration);
         track.durationLabel = this.formatTime(track.durationSec);
-        if (trackIndex === this.currentTrackIndex) this.updateScrubberUI();
+        if (trackIndex === this.currentTrackIndex) {
+          this.updateScrubberUI();
+          if (this.isConnected) {
+            this.broadcastState({
+              type: 'SYNC_TIME',
+              trackIndex: this.currentTrackIndex,
+              elapsedSec: this.getAccurateCurrentTime(),
+              durationSec: track.durationSec,
+              durationLabel: track.durationLabel,
+              isPlaying: this.isPlaying
+            });
+          }
+        }
         return decoded;
       })
       .catch((err) => {
@@ -252,17 +300,18 @@ class EditionThreeController {
   }
 
   startDesktopBufferPlayback(trackIndex, startOffsetSec) {
+    if (!this.isDesktopAudioOwner()) return;
     const ctx = this.ensureDesktopAudioContext();
-    if (!ctx) { this.playHtmlAudioFallback(); return; }
+    if (!ctx) { this.playDesktopHtmlAudio(); return; }
 
     const reqId = ++this.desktopPlayRequestId;
     const requestedAt = performance.now();
     const baseOffset = Math.max(0, Number(startOffsetSec) || 0);
 
     const launch = (buffer) => {
-      if (reqId !== this.desktopPlayRequestId || !this.isPlaying || !this.shouldPlayAudioHere() || this.currentTrackIndex !== trackIndex) return;
+      if (reqId !== this.desktopPlayRequestId || !this.isPlaying || !this.isDesktopAudioOwner() || this.currentTrackIndex !== trackIndex) return;
       const waitedSec = (performance.now() - requestedAt) / 1000;
-      const offset = Math.max(0, Math.min(Math.max(0, buffer.duration - 0.1), baseOffset + (waitedSec > 0.15 ? waitedSec : 0)));
+      const offset = Math.max(0, Math.min(Math.max(0, buffer.duration - 0.1), baseOffset + (waitedSec > 0.25 ? waitedSec : 0)));
 
       if (this.desktopSourceNode) {
         const old = this.desktopSourceNode;
@@ -271,7 +320,7 @@ class EditionThreeController {
         try { old.stop(); } catch (e) {}
         try { old.disconnect(); } catch (e) {}
       }
-      this.audioEl.pause();
+      if (this.audioEl) this.audioEl.pause();
       this.stopSynthLoop();
 
       const src = ctx.createBufferSource();
@@ -280,7 +329,7 @@ class EditionThreeController {
       src.onended = () => {
         if (this.desktopSourceNode !== src) return;
         this.desktopSourceNode = null;
-        if (this.isPlaying && this.shouldPlayAudioHere()) this.nextSong(true);
+        if (this.isPlaying && this.isDesktopAudioOwner()) this.nextSong(true);
       };
       this.desktopSourceNode = src;
       this.desktopPlayStartCtxTime = ctx.currentTime;
@@ -295,8 +344,8 @@ class EditionThreeController {
         ? Promise.resolve(this.desktopBuffers.get(trackIndex))
         : this.prefetchDesktopBuffer(trackIndex);
       p.then(launch).catch(() => {
-        if (reqId === this.desktopPlayRequestId && this.isPlaying && this.shouldPlayAudioHere()) {
-          this.playHtmlAudioFallback();
+        if (reqId === this.desktopPlayRequestId && this.isPlaying && this.isDesktopAudioOwner()) {
+          this.playDesktopHtmlAudio();
         }
       });
     };
@@ -312,28 +361,152 @@ class EditionThreeController {
         if (reqId === this.desktopPlayRequestId) this.setUnlockBannerVisible(true);
       });
       setTimeout(() => {
-        if (reqId === this.desktopPlayRequestId && this.isPlaying && this.shouldPlayAudioHere() && ctx.state !== 'running') {
+        if (reqId === this.desktopPlayRequestId && this.isPlaying && this.isDesktopAudioOwner() && ctx.state !== 'running') {
           this.setUnlockBannerVisible(true);
         }
       }, 350);
     }
   }
 
-  shouldPlayAudioHere() {
-    return !this.isConnected || this.role === this.audioTarget;
+  playDesktopHtmlAudio() {
+    if (!this.isDesktopAudioOwner()) return;
+    if (this.useSynthFallback) { this.startSynthLoop(); return; }
+    const el = this.ensureDesktopAudioEl();
+    if (!el) return;
+    const resolvedSrc = this.currentLoadedAudioSrc ? new URL(this.currentLoadedAudioSrc, window.location.href).href : '';
+    if (resolvedSrc && el.src !== resolvedSrc) {
+      el.src = this.currentLoadedAudioSrc;
+      el.load();
+    }
+    if (this.pendingSeekSec !== null && el.readyState >= 1 && el.duration && !Number.isNaN(el.duration)) {
+      try { el.currentTime = Math.max(0, Math.min(Math.max(0, el.duration - 0.1), this.pendingSeekSec)); } catch (e) {}
+      this.pendingSeekSec = null;
+    } else if (el.readyState >= 1 && el.duration && !Number.isNaN(el.duration) && Math.abs(el.currentTime - this.elapsedSec) > 0.5) {
+      try { el.currentTime = Math.max(0, Math.min(Math.max(0, el.duration - 0.1), this.elapsedSec)); } catch (e) {}
+    }
+    const p = el.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        this.setUnlockBannerVisible(false);
+        if (!this.isPlaying || !this.isDesktopAudioOwner()) el.pause();
+      }).catch((err) => {
+        if (!err) return;
+        if (err.name === 'NotAllowedError') this.setUnlockBannerVisible(true);
+        else if (err.name !== 'AbortError') { this.useSynthFallback = true; this.startSynthLoop(); }
+      });
+    }
+  }
+
+  stopAllDesktopAudio() {
+    this.setUnlockBannerVisible(false);
+    this.stopDesktopBuffer();
+    if (this.audioEl) this.audioEl.pause();
+    this.stopSynthLoop();
+  }
+
+  syncDesktopAudio() {
+    if (this.isDesktopAudioOwner() && this.isPlaying) {
+      this.startDesktopBufferPlayback(this.currentTrackIndex, this.elapsedSec);
+    } else {
+      this.stopAllDesktopAudio();
+    }
   }
 
   getAccurateCurrentTime() {
-    if (this.shouldPlayAudioHere()) {
-      if (this.role === 'desktop' && this.desktopSourceNode && this.desktopAudioCtx && this.desktopAudioCtx.state === 'running') {
+    if (this.isDesktopAudioOwner()) {
+      if (this.desktopSourceNode && this.desktopAudioCtx && this.desktopAudioCtx.state === 'running') {
         const track = this.playlist[this.currentTrackIndex];
         return Math.min(track.durationSec, Math.max(0, this.desktopPlayStartOffset + (this.desktopAudioCtx.currentTime - this.desktopPlayStartCtxTime)));
       }
-      if (!this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration) && !this.audioEl.paused) {
+      if (this.audioEl && !this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration) && !this.audioEl.paused) {
         return this.audioEl.currentTime;
       }
     }
     return this.elapsedSec;
+  }
+
+  startProgressTimer() {
+    setInterval(() => {
+      if (!this.isPlaying || this.isScrubbing) return;
+      const track = this.playlist[this.currentTrackIndex];
+
+      if (this.isDesktopAudioOwner()) {
+        if (this.desktopSourceNode && this.desktopAudioCtx && this.desktopAudioCtx.state === 'running') {
+          this.elapsedSec = Math.min(track.durationSec, Math.max(0, this.desktopPlayStartOffset + (this.desktopAudioCtx.currentTime - this.desktopPlayStartCtxTime)));
+        } else if (this.audioEl && !this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration) && !this.audioEl.paused) {
+          this.elapsedSec = this.audioEl.currentTime;
+        } else if (this.useSynthFallback) {
+          this.elapsedSec += 0.25;
+          if (this.elapsedSec >= track.durationSec) { this.nextSong(true); return; }
+        }
+        const now = performance.now();
+        if (this.isConnected && now - this.lastHeartbeatTime > 500) {
+          this.lastHeartbeatTime = now;
+          this.broadcastState({
+            type: 'SYNC_TIME',
+            trackIndex: this.currentTrackIndex,
+            elapsedSec: this.elapsedSec,
+            durationSec: track.durationSec,
+            durationLabel: track.durationLabel,
+            isPlaying: this.isPlaying
+          });
+        }
+      } else {
+        // Gsm loopt visueel zachtjes mee tussen SYNC_TIME updates van de computer
+        this.elapsedSec = Math.min(track.durationSec, this.elapsedSec + 0.25);
+      }
+      this.updateScrubberUI();
+    }, 250);
+  }
+
+  ensureAudioContext() {
+    if (!this.isDesktopAudioOwner()) return null;
+    if (!this.audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      this.audioCtx = new AC();
+      const comp = this.audioCtx.createDynamicsCompressor();
+      this.masterGain = this.audioCtx.createGain();
+      this.masterGain.gain.value = 0.14;
+      comp.connect(this.masterGain);
+      this.masterGain.connect(this.audioCtx.destination);
+      this.compressorNode = comp;
+    }
+    if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+    return this.audioCtx;
+  }
+
+  startSynthLoop() {
+    if (!this.isDesktopAudioOwner()) return;
+    this.stopSynthLoop();
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    const track = this.playlist[this.currentTrackIndex];
+    const beatMs = Math.round((60 / track.tempo) * 1000);
+    let step = 0;
+    const ratios = [1, 1.2, 1.5, 1.333];
+    const pulse = () => {
+      if (!this.isPlaying || !this.useSynthFallback || !this.isDesktopAudioOwner()) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = step % 4 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(track.baseFreq * ratios[step % 4], now);
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.exponentialRampToValueAtTime(0.24, now + 0.05);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + (beatMs / 1000) * 0.9);
+      osc.connect(env);
+      env.connect(this.compressorNode);
+      osc.start(now);
+      osc.stop(now + beatMs / 1000);
+      step++;
+    };
+    pulse();
+    this.synthInterval = setInterval(pulse, beatMs);
+  }
+
+  stopSynthLoop() {
+    if (this.synthInterval) { clearInterval(this.synthInterval); this.synthInterval = null; }
   }
 
   cacheDOM() {
@@ -396,7 +569,7 @@ class EditionThreeController {
 
   bindEvents() {
     document.addEventListener('pointerdown', () => {
-      if (this.role === 'desktop') this.unlockDesktopAudio();
+      if (this.isDesktopAudioOwner()) this.unlockDesktopAudio();
     }, { passive: true });
 
     this.mpPlayBtn.addEventListener('click', () => {
@@ -407,13 +580,12 @@ class EditionThreeController {
     });
 
     this.bigPlayBtn.addEventListener('click', () => {
-      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
       if (!this.hasSelectedSong) {
         this.hasSelectedSong = true;
         this.isExpanded = false;
         this.isPlaying = true;
-        this.syncLocalAudioPlayback();
-        this.broadcastState({ type: 'SELECT_TRACK', trackIndex: this.currentTrackIndex, elapsedSec: this.elapsedSec, isPlaying: true, audioTarget: this.audioTarget });
+        this.syncDesktopAudio();
+        this.broadcastState({ type: 'SELECT_TRACK', trackIndex: this.currentTrackIndex, elapsedSec: 0, isPlaying: true });
       } else {
         this.togglePlay(true);
       }
@@ -422,72 +594,19 @@ class EditionThreeController {
 
     this.miniPlayBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
       this.togglePlay(true);
     });
 
     this.miniOpenSheetArea.addEventListener('click', (e) => {
-      if (e.target.closest('[data-device-slider]') || e.target.closest('#miniPlayBtn')) return;
+      if (e.target.closest('#miniPlayBtn')) return;
       this.setExpanded(true);
-    });
-
-    // GSM (links) / LAPTOP (rechts) slider: tikken én vegen
-    document.querySelectorAll('[data-device-slider]').forEach((sliderEl) => {
-      sliderEl.style.touchAction = 'none';
-      sliderEl.style.userSelect = 'none';
-      sliderEl.style.webkitUserSelect = 'none';
-      let downX = 0;
-      let isSliding = false;
-
-      sliderEl.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        isSliding = true;
-        downX = e.clientX;
-        try { sliderEl.setPointerCapture(e.pointerId); } catch (err) {}
-      });
-
-      sliderEl.addEventListener('pointerup', (e) => {
-        if (!isSliding) return;
-        isSliding = false;
-        e.stopPropagation();
-        e.preventDefault();
-        try { if (sliderEl.hasPointerCapture(e.pointerId)) sliderEl.releasePointerCapture(e.pointerId); } catch (err) {}
-        if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-        this.lastSliderHandledAt = performance.now();
-        const dx = e.clientX - downX;
-        const rect = sliderEl.getBoundingClientRect();
-        const target = Math.abs(dx) > 10 ? (dx > 0 ? 'laptop' : 'phone') : ((e.clientX - rect.left) > rect.width * 0.5 ? 'laptop' : 'phone');
-        this.setAudioTarget(target, true);
-      });
-
-      sliderEl.addEventListener('pointercancel', (e) => {
-        isSliding = false;
-        try { if (sliderEl.hasPointerCapture(e.pointerId)) sliderEl.releasePointerCapture(e.pointerId); } catch (err) {}
-      });
-
-      sliderEl.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (performance.now() - this.lastSliderHandledAt < 350) return;
-        if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-        const rect = sliderEl.getBoundingClientRect();
-        this.setAudioTarget((e.clientX - rect.left) > rect.width * 0.5 ? 'laptop' : 'phone', true);
-      });
     });
 
     this.sheetCollapseBtn.addEventListener('click', () => this.setExpanded(false));
     this.sheetCoverBox.addEventListener('click', () => this.setExpanded(false));
-    this.sheetPlayBtn.addEventListener('click', () => {
-      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-      this.togglePlay(true);
-    });
-    this.prevTrackBtn.addEventListener('click', () => {
-      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-      this.prevSong(true);
-    });
-    this.nextTrackBtn.addEventListener('click', () => {
-      if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-      this.nextSong(true);
-    });
+    this.sheetPlayBtn.addEventListener('click', () => this.togglePlay(true));
+    this.prevTrackBtn.addEventListener('click', () => this.prevSong(true));
+    this.nextTrackBtn.addEventListener('click', () => this.nextSong(true));
 
     this.shuffleBtn.addEventListener('click', () => {
       this.isShuffle = !this.isShuffle;
@@ -627,189 +746,18 @@ class EditionThreeController {
     this.role = mode;
     if (mode === 'phone') {
       this.phoneView.classList.remove('ed3-hidden');
-      this.stopDesktopBuffer();
-      this.setUnlockBannerVisible(false);
+      this.stopAllDesktopAudio();
     } else {
       this.phoneView.classList.add('ed3-hidden');
+      this.ensureDesktopAudioEl();
       this.prefetchDesktopBuffer(this.currentTrackIndex).catch(() => {});
+      this.syncDesktopAudio();
     }
-    this.syncLocalAudioPlayback();
   }
 
   setExpanded(expanded) {
     this.isExpanded = expanded;
     this.syncPhonePlayerUI();
-  }
-
-  setAudioTarget(target, broadcast = true) {
-    const normalized = target === 'laptop' ? 'laptop' : 'phone';
-    if (normalized === this.audioTarget) return;
-    const t = this.getAccurateCurrentTime();
-    this.elapsedSec = t;
-    this.pendingSeekSec = t;
-    this.audioTarget = normalized;
-    this.lastTargetSwitchAt = performance.now();
-
-    if (broadcast) {
-      this.broadcastState({
-        type: 'SET_AUDIO_TARGET',
-        audioTarget: this.audioTarget,
-        trackIndex: this.currentTrackIndex,
-        elapsedSec: t,
-        isPlaying: this.isPlaying
-      });
-    }
-    this.syncLocalAudioPlayback();
-    this.syncPhonePlayerUI();
-  }
-
-  applyPendingSeekIfReady() {
-    if (this.pendingSeekSec === null) return;
-    if (this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-      const clamped = Math.max(0, Math.min(Math.max(0, this.audioEl.duration - 0.1), this.pendingSeekSec));
-      this.pendingSeekSec = null;
-      if (Math.abs(this.audioEl.currentTime - clamped) > 0.35) {
-        try { this.audioEl.currentTime = clamped; } catch (e) {}
-      }
-    }
-  }
-
-  setupAudioHandlers() {
-    this.audioEl.addEventListener('error', () => {
-      if (!this.audioEl.src) return;
-      if (this.role === 'desktop' && !this.desktopBufferFailed.has(this.currentTrackIndex)) return;
-      this.useSynthFallback = true;
-      if (this.isPlaying && this.shouldPlayAudioHere()) this.startSynthLoop();
-    });
-    this.audioEl.addEventListener('loadedmetadata', () => {
-      if (this.audioElTrackIndex !== this.currentTrackIndex || !this.audioEl.duration || Number.isNaN(this.audioEl.duration)) return;
-      const track = this.playlist[this.currentTrackIndex];
-      track.durationSec = Math.round(this.audioEl.duration);
-      track.durationLabel = this.formatTime(track.durationSec);
-      if (this.role !== 'desktop') {
-        if (this.pendingSeekSec !== null) this.applyPendingSeekIfReady();
-        else if (this.isPlaying && this.shouldPlayAudioHere() && this.elapsedSec > 1 && Math.abs(this.audioEl.currentTime - this.elapsedSec) > 0.8) {
-          try { this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1)); } catch (e) {}
-        }
-      }
-      this.updateScrubberUI();
-    });
-    this.audioEl.addEventListener('canplay', () => {
-      if (this.audioElTrackIndex !== this.currentTrackIndex) return;
-      this.useSynthFallback = false;
-      this.stopSynthLoop();
-      if (this.pendingSeekSec !== null && this.role !== 'desktop') this.applyPendingSeekIfReady();
-    });
-    this.audioEl.addEventListener('ended', () => {
-      if (!this.shouldPlayAudioHere() || (this.role === 'desktop' && this.desktopSourceNode)) return;
-      this.nextSong(true);
-    });
-
-    setInterval(() => {
-      if (!this.isPlaying || this.isScrubbing) return;
-      const track = this.playlist[this.currentTrackIndex];
-      if (this.shouldPlayAudioHere()) {
-        if (this.role === 'desktop' && this.desktopSourceNode && this.desktopAudioCtx && this.desktopAudioCtx.state === 'running') {
-          this.elapsedSec = Math.min(track.durationSec, Math.max(0, this.desktopPlayStartOffset + (this.desktopAudioCtx.currentTime - this.desktopPlayStartCtxTime)));
-        } else if (!this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration) && !this.audioEl.paused) {
-          this.elapsedSec = this.audioEl.currentTime;
-        } else if (this.useSynthFallback) {
-          this.elapsedSec += 0.25;
-          if (this.elapsedSec >= track.durationSec) { this.nextSong(true); return; }
-        }
-        const now = performance.now();
-        if (this.isConnected && now - this.lastHeartbeatTime > 500) {
-          this.lastHeartbeatTime = now;
-          this.broadcastState({ type: 'SYNC_TIME', trackIndex: this.currentTrackIndex, elapsedSec: this.elapsedSec, audioTarget: this.audioTarget });
-        }
-      } else {
-        this.elapsedSec = Math.min(track.durationSec, this.elapsedSec + 0.25);
-      }
-      this.updateScrubberUI();
-    }, 250);
-  }
-
-  playHtmlAudioFallback() {
-    this.audioEl.muted = false;
-    if (this.useSynthFallback) { this.startSynthLoop(); return; }
-    if (this.pendingSeekSec === null && this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-      if (Math.abs(this.audioEl.currentTime - this.elapsedSec) > 0.5) {
-        try { this.audioEl.currentTime = Math.max(0, Math.min(Math.max(0, this.audioEl.duration - 0.1), this.elapsedSec)); } catch (e) {}
-      }
-    } else {
-      this.applyPendingSeekIfReady();
-    }
-    const p = this.audioEl.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => {
-        this.setUnlockBannerVisible(false);
-        if (!this.isPlaying || !this.shouldPlayAudioHere()) this.audioEl.pause();
-      }).catch((err) => {
-        if (!err) return;
-        if (err.name === 'NotAllowedError') { if (this.role === 'desktop') this.setUnlockBannerVisible(true); }
-        else if (err.name !== 'AbortError') { this.useSynthFallback = true; this.startSynthLoop(); }
-      });
-    }
-  }
-
-  syncLocalAudioPlayback() {
-    if (this.isPlaying && this.shouldPlayAudioHere()) {
-      if (this.role === 'desktop') this.startDesktopBufferPlayback(this.currentTrackIndex, this.elapsedSec);
-      else { this.stopDesktopBuffer(); this.playHtmlAudioFallback(); }
-    } else {
-      this.setUnlockBannerVisible(false);
-      this.stopDesktopBuffer();
-      this.audioEl.pause();
-      this.stopSynthLoop();
-    }
-  }
-
-  ensureAudioContext() {
-    if (!this.audioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      this.audioCtx = new AC();
-      const comp = this.audioCtx.createDynamicsCompressor();
-      this.masterGain = this.audioCtx.createGain();
-      this.masterGain.gain.value = 0.14;
-      comp.connect(this.masterGain);
-      this.masterGain.connect(this.audioCtx.destination);
-      this.compressorNode = comp;
-    }
-    if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
-    return this.audioCtx;
-  }
-
-  startSynthLoop() {
-    this.stopSynthLoop();
-    const ctx = this.ensureAudioContext();
-    if (!ctx) return;
-    const track = this.playlist[this.currentTrackIndex];
-    const beatMs = Math.round((60 / track.tempo) * 1000);
-    let step = 0;
-    const ratios = [1, 1.2, 1.5, 1.333];
-    const pulse = () => {
-      if (!this.isPlaying || !this.useSynthFallback || !this.shouldPlayAudioHere()) return;
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const env = ctx.createGain();
-      osc.type = step % 4 === 0 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(track.baseFreq * ratios[step % 4], now);
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.exponentialRampToValueAtTime(0.24, now + 0.05);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + (beatMs / 1000) * 0.9);
-      osc.connect(env);
-      env.connect(this.compressorNode);
-      osc.start(now);
-      osc.stop(now + beatMs / 1000);
-      step++;
-    };
-    pulse();
-    this.synthInterval = setInterval(pulse, beatMs);
-  }
-
-  stopSynthLoop() {
-    if (this.synthInterval) { clearInterval(this.synthInterval); this.synthInterval = null; }
   }
 
   loadTrack(index, autoPlay = true, broadcast = true, startAtSec = 0) {
@@ -824,21 +772,24 @@ class EditionThreeController {
     this.pendingSeekSec = this.elapsedSec > 0 ? this.elapsedSec : null;
 
     const track = this.playlist[this.currentTrackIndex];
-    this.stopDesktopBuffer();
-    this.stopSynthLoop();
+    this.stopAllDesktopAudio();
 
-    if (this.currentLoadedAudioSrc !== track.audioSrc) {
-      this.useSynthFallback = false;
+    if (this.isDesktopAudioOwner()) {
+      const el = this.ensureDesktopAudioEl();
+      if (this.currentLoadedAudioSrc !== track.audioSrc) {
+        this.useSynthFallback = false;
+        this.currentLoadedAudioSrc = track.audioSrc;
+        this.audioElTrackIndex = this.currentTrackIndex;
+        el.src = track.audioSrc;
+        el.load();
+      } else if (el.readyState >= 1 && el.duration && !Number.isNaN(el.duration)) {
+        try { el.currentTime = Math.min(this.elapsedSec, Math.max(0, el.duration - 0.1)); } catch (e) {}
+        this.pendingSeekSec = null;
+      }
+      this.prefetchDesktopBuffer(this.currentTrackIndex).catch(() => {});
+    } else {
       this.currentLoadedAudioSrc = track.audioSrc;
-      this.audioElTrackIndex = this.currentTrackIndex;
-      this.audioEl.src = track.audioSrc;
-      this.audioEl.load();
-    } else if (this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-      try { this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1)); } catch (e) {}
-      this.pendingSeekSec = null;
     }
-
-    if (this.role === 'desktop') this.prefetchDesktopBuffer(this.currentTrackIndex).catch(() => {});
 
     this.mpCoverImg.onerror = () => { this.mpCoverImg.onerror = null; this.mpCoverImg.src = track.photos[0]; };
     this.mpCoverImg.src = track.cover;
@@ -847,22 +798,33 @@ class EditionThreeController {
 
     this.renderCarousel();
     if (autoPlay) this.isPlaying = true;
-    this.syncLocalAudioPlayback();
+    this.syncDesktopAudio();
     this.syncPhonePlayerUI();
     this.updateTracklistActiveStates();
 
     if (broadcast) {
-      this.broadcastState({ type: 'SELECT_TRACK', trackIndex: this.currentTrackIndex, elapsedSec: this.elapsedSec, isPlaying: this.isPlaying, audioTarget: this.audioTarget });
+      this.broadcastState({
+        type: 'SELECT_TRACK',
+        trackIndex: this.currentTrackIndex,
+        elapsedSec: this.elapsedSec,
+        isPlaying: this.isPlaying
+      });
     }
   }
 
   selectSongFromPhone(idx) {
-    if (idx === this.currentTrackIndex && this.hasSelectedSong) { this.togglePlay(true); return; }
+    if (idx === this.currentTrackIndex && this.hasSelectedSong) {
+      this.togglePlay(true);
+      return;
+    }
     this.hasSelectedSong = true;
     this.loadTrack(idx, true, true, 0);
   }
 
-  prevSong(broadcast = true) { this.hasSelectedSong = true; this.loadTrack(this.currentTrackIndex - 1, true, broadcast, 0); }
+  prevSong(broadcast = true) {
+    this.hasSelectedSong = true;
+    this.loadTrack(this.currentTrackIndex - 1, true, broadcast, 0);
+  }
 
   nextSong(broadcast = true) {
     this.hasSelectedSong = true;
@@ -876,45 +838,50 @@ class EditionThreeController {
   }
 
   setPlaying(shouldPlay, broadcast = true) {
-    if (!shouldPlay) this.elapsedSec = this.getAccurateCurrentTime();
+    if (!shouldPlay && this.isDesktopAudioOwner()) {
+      this.elapsedSec = this.getAccurateCurrentTime();
+    }
     this.isPlaying = shouldPlay;
-    this.syncLocalAudioPlayback();
+    this.syncDesktopAudio();
     this.syncPhonePlayerUI();
-    if (broadcast) this.broadcastState({ type: 'SET_PLAYING', isPlaying: this.isPlaying, elapsedSec: this.elapsedSec });
+    if (broadcast) {
+      const payload = { type: 'SET_PLAYING', isPlaying: this.isPlaying };
+      if (this.isDesktopAudioOwner()) payload.elapsedSec = this.elapsedSec;
+      this.broadcastState(payload);
+    }
   }
 
-  togglePlay(broadcast = true) { this.setPlaying(!this.isPlaying, broadcast); }
+  togglePlay(broadcast = true) {
+    this.setPlaying(!this.isPlaying, broadcast);
+  }
 
   seekTo(seconds, broadcast = true) {
     const track = this.playlist[this.currentTrackIndex];
     this.elapsedSec = Math.max(0, Math.min(track.durationSec, seconds));
-    if (this.shouldPlayAudioHere()) {
-      if (this.role === 'desktop' && this.isPlaying) this.startDesktopBufferPlayback(this.currentTrackIndex, this.elapsedSec);
-      else if (!this.useSynthFallback && this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
+    if (this.isDesktopAudioOwner()) {
+      if (this.isPlaying) {
+        this.startDesktopBufferPlayback(this.currentTrackIndex, this.elapsedSec);
+      } else if (this.audioEl && !this.useSynthFallback && this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
         try { this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1)); } catch (e) {}
-      } else this.pendingSeekSec = this.elapsedSec;
-    } else {
-      this.pendingSeekSec = this.elapsedSec;
+      } else {
+        this.pendingSeekSec = this.elapsedSec;
+      }
     }
     this.updateScrubberUI();
-    if (broadcast) this.broadcastState({ type: 'SEEK', elapsedSec: this.elapsedSec });
+    if (broadcast) {
+      this.broadcastState({ type: 'SEEK', elapsedSec: this.elapsedSec });
+    }
   }
 
   syncPhonePlayerUI() {
     const track = this.playlist[this.currentTrackIndex];
     const num = String(track.number).padStart(2, '0');
-    const isLaptop = this.audioTarget === 'laptop';
 
     this.miniBar.classList.toggle('visible', this.hasSelectedSong && !this.isExpanded);
     this.expandedSheet.classList.toggle('open', this.hasSelectedSong && this.isExpanded);
     this.phoneView.classList.toggle('has-mini', this.hasSelectedSong && !this.isExpanded);
     this.phoneView.classList.toggle('has-expanded', this.hasSelectedSong && this.isExpanded);
     this.shuffleBtn.classList.toggle('active', this.isShuffle);
-
-    document.querySelectorAll('[data-device-slider]').forEach((el) => {
-      el.classList.toggle('is-laptop', isLaptop);
-      el.querySelectorAll('.device-slot-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.device === this.audioTarget));
-    });
 
     if (this.miniCover.dataset.cover !== track.cover) {
       this.miniCover.dataset.cover = track.cover;
@@ -1005,7 +972,7 @@ class EditionThreeController {
       const detent = Math.round(this.carouselPos);
       if (detent !== this.lastDetentIndex) {
         this.lastDetentIndex = detent;
-        if (typeof soundEngine !== 'undefined') soundEngine.playCarouselClick();
+        if (this.isDesktopAudioOwner() && typeof soundEngine !== 'undefined') soundEngine.playCarouselClick();
       }
       this.layoutCarouselSlides();
       requestAnimationFrame(tick);
@@ -1067,10 +1034,7 @@ class EditionThreeController {
       pill.innerHTML = `<span class="track-title">${this.escapeHtml(track.title)}</span><span class="track-artist">${this.escapeHtml(track.artist)}</span>`;
       row.appendChild(thumb);
       row.appendChild(pill);
-      row.addEventListener('click', () => {
-        if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-        this.selectSongFromPhone(idx);
-      });
+      row.addEventListener('click', () => this.selectSongFromPhone(idx));
       this.tracklistEl.appendChild(row);
       this.trackRowNodes.set(idx, row);
     });
@@ -1098,10 +1062,12 @@ class EditionThreeController {
           this.activePeerConn = conn;
           const sendInit = () => {
             this.setConnectionStatus(true);
+            const track = this.playlist[this.currentTrackIndex];
             conn.send({
               type: 'SYNC_STATE', msgId: `desktop_init_${Date.now()}_${++this.msgCounter}`, senderRole: this.role,
               trackIndex: this.currentTrackIndex, isPlaying: this.isPlaying, elapsedSec: this.getAccurateCurrentTime(),
-              audioTarget: this.audioTarget, isShuffle: this.isShuffle, hasSelectedSong: this.hasSelectedSong
+              durationSec: track.durationSec, durationLabel: track.durationLabel,
+              isShuffle: this.isShuffle, hasSelectedSong: this.hasSelectedSong
             });
           };
           if (conn.open) sendInit(); else conn.on('open', sendInit);
@@ -1148,7 +1114,6 @@ class EditionThreeController {
     this.isConnected = connected;
     this.connDotDesktop.classList.toggle('is-connected', connected);
     this.connDotPhone.classList.toggle('is-connected', connected);
-    this.syncLocalAudioPlayback();
   }
 
   broadcastState(payload) {
@@ -1171,45 +1136,54 @@ class EditionThreeController {
     }
 
     if (msg.type === 'SELECT_TRACK') {
-      if (msg.audioTarget) this.audioTarget = msg.audioTarget;
       this.hasSelectedSong = true;
-      this.lastTargetSwitchAt = performance.now();
       this.loadTrack(msg.trackIndex, Boolean(msg.isPlaying), false, Number(msg.elapsedSec) || 0);
     } else if (msg.type === 'SET_PLAYING') {
-      if (typeof msg.elapsedSec === 'number') { this.elapsedSec = msg.elapsedSec; this.pendingSeekSec = msg.elapsedSec; }
+      if (!this.isDesktopAudioOwner() && typeof msg.elapsedSec === 'number') {
+        this.elapsedSec = msg.elapsedSec;
+      }
       this.setPlaying(Boolean(msg.isPlaying), false);
     } else if (msg.type === 'SEEK') {
       this.seekTo(Number(msg.elapsedSec) || 0, false);
     } else if (msg.type === 'SYNC_TIME') {
-      if (performance.now() - this.lastTargetSwitchAt < 1500) return;
-      if (msg.audioTarget && msg.audioTarget !== this.audioTarget) return;
-      if (typeof msg.trackIndex === 'number' && msg.trackIndex !== this.currentTrackIndex) return;
-      if (!this.shouldPlayAudioHere() && !this.isScrubbing) {
-        this.elapsedSec = Math.max(0, Math.min(this.playlist[this.currentTrackIndex].durationSec, Number(msg.elapsedSec) || 0));
-        this.updateScrubberUI();
-      }
-    } else if (msg.type === 'SET_AUDIO_TARGET') {
-      this.audioTarget = msg.audioTarget === 'laptop' ? 'laptop' : 'phone';
-      this.lastTargetSwitchAt = performance.now();
-      if (typeof msg.elapsedSec === 'number') { this.elapsedSec = msg.elapsedSec; this.pendingSeekSec = msg.elapsedSec; }
-      if (typeof msg.isPlaying === 'boolean') this.isPlaying = msg.isPlaying;
+      if (this.isDesktopAudioOwner() || this.isScrubbing) return;
       if (typeof msg.trackIndex === 'number' && msg.trackIndex !== this.currentTrackIndex) {
         this.hasSelectedSong = true;
-        this.loadTrack(msg.trackIndex, this.isPlaying, false, this.elapsedSec);
-      } else {
-        this.syncLocalAudioPlayback();
+        this.loadTrack(msg.trackIndex, Boolean(msg.isPlaying), false, Number(msg.elapsedSec) || 0);
+        return;
+      }
+      const track = this.playlist[this.currentTrackIndex];
+      if (typeof msg.durationSec === 'number' && msg.durationSec > 0) {
+        track.durationSec = msg.durationSec;
+        track.durationLabel = msg.durationLabel || this.formatTime(msg.durationSec);
+      }
+      if (typeof msg.isPlaying === 'boolean' && msg.isPlaying !== this.isPlaying) {
+        this.isPlaying = msg.isPlaying;
         this.syncPhonePlayerUI();
       }
+      this.elapsedSec = Math.max(0, Math.min(track.durationSec, Number(msg.elapsedSec) || 0));
+      this.updateScrubberUI();
     } else if (msg.type === 'SET_SHUFFLE') {
       this.isShuffle = Boolean(msg.isShuffle);
       this.shuffleBtn.classList.toggle('active', this.isShuffle);
     } else if (msg.type === 'SYNC_STATE') {
-      if (msg.audioTarget) this.audioTarget = msg.audioTarget;
+      if (this.isDesktopAudioOwner()) return;
       if (typeof msg.isShuffle === 'boolean') this.isShuffle = msg.isShuffle;
       this.hasSelectedSong = Boolean(msg.hasSelectedSong || msg.isPlaying || msg.elapsedSec > 0 || msg.trackIndex > 0);
-      const nextIdx = msg.trackIndex || 0, nextT = Number(msg.elapsedSec) || 0, nextPlay = Boolean(msg.isPlaying);
-      if (nextIdx !== this.currentTrackIndex || !this.currentLoadedAudioSrc) this.loadTrack(nextIdx, nextPlay, false, nextT);
-      else { this.elapsedSec = nextT; this.pendingSeekSec = nextT; this.isPlaying = nextPlay; this.syncLocalAudioPlayback(); this.syncPhonePlayerUI(); }
+      const nextIdx = msg.trackIndex || 0;
+      const nextT = Number(msg.elapsedSec) || 0;
+      const nextPlay = Boolean(msg.isPlaying);
+      if (typeof msg.durationSec === 'number' && msg.durationSec > 0 && this.playlist[nextIdx]) {
+        this.playlist[nextIdx].durationSec = msg.durationSec;
+        this.playlist[nextIdx].durationLabel = msg.durationLabel || this.formatTime(msg.durationSec);
+      }
+      if (nextIdx !== this.currentTrackIndex || !this.currentLoadedAudioSrc) {
+        this.loadTrack(nextIdx, nextPlay, false, nextT);
+      } else {
+        this.elapsedSec = nextT;
+        this.isPlaying = nextPlay;
+        this.syncPhonePlayerUI();
+      }
     }
   }
 
@@ -1229,7 +1203,7 @@ class EditionThreeController {
       this.qrHint.textContent = 'LET OP: 127.0.0.1 / localhost werkt niet op je gsm. Vervang door je wifi-IP of live GitHub Pages URL.';
     } else {
       this.qrHint.classList.remove('is-warning');
-      this.qrHint.textContent = 'Scan deze QR-code met de camera van je gsm: hij opent meteen de Phone View en koppelt live.';
+      this.qrHint.textContent = 'Scan deze QR-code met de camera van je gsm: hij opent meteen de Phone View. Audio speelt op de computer.';
     }
   }
 
