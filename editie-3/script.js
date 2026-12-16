@@ -30,10 +30,20 @@ class EditionThreeController {
     this.lastSliderHandledAt = 0;
     this.msgCounter = 0;
     this.seenMsgIds = new Set();
-    this.hasPrimedAudio = false;
-    this.isPrimingAudio = false;
     this.reconnectTimer = null;
 
+    // Web Audio API speler voor de laptop (voorkomt remote autoplay-blokkades)
+    this.desktopAudioCtx = null;
+    this.desktopGain = null;
+    this.desktopSourceNode = null;
+    this.desktopBuffers = new Map();
+    this.desktopBufferPromises = new Map();
+    this.desktopBufferFailed = new Set();
+    this.desktopPlayStartCtxTime = 0;
+    this.desktopPlayStartOffset = 0;
+    this.desktopPlayRequestId = 0;
+
+    // Carrousel
     this.carouselPos = 0;
     this.carouselTargetPos = 0;
     this.lastDetentIndex = 0;
@@ -50,11 +60,11 @@ class EditionThreeController {
     this.trackRowNodes = new Map();
 
     const params = new URLSearchParams(window.location.search);
-    const isSmallScreen = window.innerWidth <= 768;
-    this.role = params.get('role') || (isSmallScreen ? 'phone' : 'desktop');
+    this.role = params.get('role') || (window.innerWidth <= 768 ? 'phone' : 'desktop');
     this.roomId = params.get('room') || this.generateRoomId();
     this.isConnected = false;
 
+    // HTML5 Audio voor gsm (en fallback voor laptop)
     this.audioEl = new Audio();
     this.audioEl.preload = 'auto';
     this.audioEl.setAttribute('playsinline', '');
@@ -62,7 +72,6 @@ class EditionThreeController {
     this.audioCtx = null;
     this.synthInterval = null;
     this.masterGain = null;
-    this.progressTimer = null;
 
     this.cacheDOM();
     this.ensureUnlockBanner();
@@ -81,26 +90,47 @@ class EditionThreeController {
 
   generateRoomId() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let out = '';
-    for (let i = 0; i < 4; i++) {
-      out += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return out;
+    return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
   }
 
+  encodePath(rawPath) {
+    if (typeof encodeMediaPath === 'function') return encodeMediaPath(rawPath);
+    return `../${rawPath.split('/').map(encodeURIComponent).join('/')}`;
+  }
+
+  /* Vierkante kaartfoto: probeert automatisch veelvoorkomende extensies/mappen */
   loadGhentMapImage() {
-    if (!GHENT_MAP_IMAGE_NAME || !this.ghentMapCard) return;
-    const rawPath = `covers/${GHENT_MAP_IMAGE_NAME}`;
-    const src = typeof encodeMediaPath === 'function'
-      ? encodeMediaPath(rawPath)
-      : `../${rawPath.split('/').map(encodeURIComponent).join('/')}`;
-    const testImg = new Image();
-    testImg.onload = () => {
-      this.ghentMapCard.innerHTML = `<img src="${src}" alt="Walk in Gent">`;
+    if (!this.ghentMapCard) return;
+    const n = (GHENT_MAP_IMAGE_NAME || 'gent-kaart.jpg').trim();
+    const stem = n.replace(/\.[^.]+$/, '');
+    const exts = ['.jpg', '.jpeg', '.png', '.JPG', '.JPEG', '.PNG', '.webp'];
+    const raw = [`covers/${n}`, n, `editie-3/${n}`, `fotos/${n}`];
+    exts.forEach((e) => {
+      raw.push(`covers/${stem}${e}`, `covers/${n}${e}`);
+    });
+    ['Gent-kaart', 'gent-map', 'gent'].forEach((alt) => {
+      exts.slice(0, 3).forEach((e) => raw.push(`covers/${alt}${e}`));
+    });
+    const candidates = [...new Set(raw.filter(Boolean))];
+    let i = 0;
+
+    const tryNext = () => {
+      if (i >= candidates.length) {
+        console.warn('[Editie 3] Kaartfoto niet gevonden. Zet het bestand in covers/gent-kaart.jpg');
+        return;
+      }
+      const src = `${this.encodePath(candidates[i++])}?v=${Date.now()}`;
+      const img = new Image();
+      img.onload = () => {
+        this.ghentMapCard.innerHTML = `<img src="${src}" alt="Walk in Gent">`;
+      };
+      img.onerror = tryNext;
+      img.src = src;
     };
-    testImg.src = src;
+    tryNext();
   }
 
+  /* Zichtbare knop rechtsboven op laptop als browser audio toch nog blokkeert */
   ensureUnlockBanner() {
     const cluster = document.querySelector('.ed3-top-right-cluster');
     if (!cluster) return;
@@ -110,14 +140,16 @@ class EditionThreeController {
       btn.type = 'button';
       btn.id = 'ed3AudioUnlockBtn';
       btn.className = 'ed3-audio-unlock-btn ed3-hidden';
-      btn.textContent = 'KLIK HIER VOOR AUDIO OP LAPTOP';
+      btn.textContent = 'KLIK VOOR AUDIO OP LAPTOP';
+      btn.style.cssText = "background:#fff;color:#000;border:none;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;padding:7px 11px;border-radius:3px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,0.6);";
       cluster.appendChild(btn);
     }
     this.audioUnlockBtn = btn;
-    this.audioUnlockBtn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-      this.hasPrimedAudio = true;
-      this.audioUnlockBtn.classList.add('ed3-hidden');
+      this.unlockDesktopAudio();
+      this.setUnlockBannerVisible(false);
       this.syncLocalAudioPlayback();
     });
   }
@@ -127,123 +159,249 @@ class EditionThreeController {
     this.audioUnlockBtn.classList.toggle('ed3-hidden', !(visible && this.role === 'desktop'));
   }
 
-  primeDesktopAudio() {
-    if (this.role !== 'desktop' || this.hasPrimedAudio || this.isPrimingAudio || this.isPlaying) return;
-    if (!this.audioEl || !this.audioEl.src) return;
-    this.isPrimingAudio = true;
-    const prevMuted = this.audioEl.muted;
-    this.audioEl.muted = true;
-    const p = this.audioEl.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => {
-        this.hasPrimedAudio = true;
-        this.isPrimingAudio = false;
-        this.setUnlockBannerVisible(false);
-        if (!this.isPlaying || !this.shouldPlayAudioHere()) {
-          this.audioEl.pause();
-          if (this.elapsedSec === 0) {
-            try { this.audioEl.currentTime = 0; } catch (e) {}
+  ensureDesktopAudioContext() {
+    if (!this.desktopAudioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.desktopAudioCtx = new AudioCtx();
+      this.desktopGain = this.desktopAudioCtx.createGain();
+      this.desktopGain.gain.setValueAtTime(1.0, this.desktopAudioCtx.currentTime);
+      this.desktopGain.connect(this.desktopAudioCtx.destination);
+    }
+    return this.desktopAudioCtx;
+  }
+
+  unlockDesktopAudio() {
+    if (this.role !== 'desktop') return;
+    const ctx = this.ensureDesktopAudioContext();
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(() => {
+          this.setUnlockBannerVisible(false);
+          if (this.isPlaying && this.shouldPlayAudioHere() && !this.desktopSourceNode && this.audioEl.paused) {
+            this.syncLocalAudioPlayback();
           }
-        }
-        this.audioEl.muted = prevMuted;
-      }).catch(() => {
-        this.isPrimingAudio = false;
-        this.audioEl.muted = prevMuted;
+        }).catch(() => {});
+      }
+      if (ctx.state === 'running') {
+        try {
+          const s = ctx.createBufferSource();
+          s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+          s.connect(ctx.destination);
+          s.start(0);
+        } catch (e) {}
+        this.setUnlockBannerVisible(false);
+      }
+    }
+    this.prefetchDesktopBuffer(this.currentTrackIndex).catch(() => {});
+  }
+
+  decodeAudioBufferSafe(ctx, arrayBuffer) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const ok = (b) => { if (!done) { done = true; resolve(b); } };
+      const fail = (err) => { if (!done) { done = true; reject(err); } };
+      try {
+        const res = ctx.decodeAudioData(arrayBuffer, ok, fail);
+        if (res && typeof res.then === 'function') res.then(ok, fail);
+      } catch (err) {
+        fail(err);
+      }
+    });
+  }
+
+  prefetchDesktopBuffer(trackIndex) {
+    if (this.role !== 'desktop') return Promise.resolve(null);
+    if (this.desktopBuffers.has(trackIndex)) return Promise.resolve(this.desktopBuffers.get(trackIndex));
+    if (this.desktopBufferFailed.has(trackIndex)) return Promise.reject(new Error('failed'));
+    if (this.desktopBufferPromises.has(trackIndex)) return this.desktopBufferPromises.get(trackIndex);
+
+    const ctx = this.ensureDesktopAudioContext();
+    const track = this.playlist[trackIndex];
+    if (!ctx || !track) return Promise.reject(new Error('missing'));
+
+    const p = fetch(track.audioSrc)
+      .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.arrayBuffer(); })
+      .then((arr) => this.decodeAudioBufferSafe(ctx, arr))
+      .then((decoded) => {
+        this.desktopBuffers.set(trackIndex, decoded);
+        this.desktopBufferPromises.delete(trackIndex);
+        track.durationSec = Math.round(decoded.duration);
+        track.durationLabel = this.formatTime(track.durationSec);
+        if (trackIndex === this.currentTrackIndex) this.updateScrubberUI();
+        return decoded;
+      })
+      .catch((err) => {
+        this.desktopBufferPromises.delete(trackIndex);
+        this.desktopBufferFailed.add(trackIndex);
+        throw err;
       });
+    this.desktopBufferPromises.set(trackIndex, p);
+    return p;
+  }
+
+  stopDesktopBuffer() {
+    this.desktopPlayRequestId++;
+    if (this.desktopSourceNode) {
+      const node = this.desktopSourceNode;
+      this.desktopSourceNode = null;
+      node.onended = null;
+      try { node.stop(); } catch (e) {}
+      try { node.disconnect(); } catch (e) {}
+    }
+  }
+
+  startDesktopBufferPlayback(trackIndex, startOffsetSec) {
+    const ctx = this.ensureDesktopAudioContext();
+    if (!ctx) { this.playHtmlAudioFallback(); return; }
+
+    const reqId = ++this.desktopPlayRequestId;
+    const requestedAt = performance.now();
+    const baseOffset = Math.max(0, Number(startOffsetSec) || 0);
+
+    const launch = (buffer) => {
+      if (reqId !== this.desktopPlayRequestId || !this.isPlaying || !this.shouldPlayAudioHere() || this.currentTrackIndex !== trackIndex) return;
+      const waitedSec = (performance.now() - requestedAt) / 1000;
+      const offset = Math.max(0, Math.min(Math.max(0, buffer.duration - 0.1), baseOffset + (waitedSec > 0.15 ? waitedSec : 0)));
+
+      if (this.desktopSourceNode) {
+        const old = this.desktopSourceNode;
+        this.desktopSourceNode = null;
+        old.onended = null;
+        try { old.stop(); } catch (e) {}
+        try { old.disconnect(); } catch (e) {}
+      }
+      this.audioEl.pause();
+      this.stopSynthLoop();
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(this.desktopGain);
+      src.onended = () => {
+        if (this.desktopSourceNode !== src) return;
+        this.desktopSourceNode = null;
+        if (this.isPlaying && this.shouldPlayAudioHere()) this.nextSong(true);
+      };
+      this.desktopSourceNode = src;
+      this.desktopPlayStartCtxTime = ctx.currentTime;
+      this.desktopPlayStartOffset = offset;
+      this.elapsedSec = offset;
+      src.start(0, offset);
+      this.setUnlockBannerVisible(false);
+    };
+
+    const go = () => {
+      const p = this.desktopBuffers.has(trackIndex)
+        ? Promise.resolve(this.desktopBuffers.get(trackIndex))
+        : this.prefetchDesktopBuffer(trackIndex);
+      p.then(launch).catch(() => {
+        if (reqId === this.desktopPlayRequestId && this.isPlaying && this.shouldPlayAudioHere()) {
+          this.playHtmlAudioFallback();
+        }
+      });
+    };
+
+    if (ctx.state === 'running') {
+      go();
     } else {
-      this.isPrimingAudio = false;
-      this.audioEl.muted = prevMuted;
+      ctx.resume().then(() => {
+        if (reqId !== this.desktopPlayRequestId) return;
+        if (ctx.state === 'running') go();
+        else this.setUnlockBannerVisible(true);
+      }).catch(() => {
+        if (reqId === this.desktopPlayRequestId) this.setUnlockBannerVisible(true);
+      });
+      setTimeout(() => {
+        if (reqId === this.desktopPlayRequestId && this.isPlaying && this.shouldPlayAudioHere() && ctx.state !== 'running') {
+          this.setUnlockBannerVisible(true);
+        }
+      }, 350);
     }
   }
 
   shouldPlayAudioHere() {
-    if (!this.isConnected) return true;
-    return this.role === this.audioTarget;
+    return !this.isConnected || this.role === this.audioTarget;
   }
 
   getAccurateCurrentTime() {
-    if (this.shouldPlayAudioHere() && !this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration) && !this.audioEl.paused) {
-      return this.audioEl.currentTime;
+    if (this.shouldPlayAudioHere()) {
+      if (this.role === 'desktop' && this.desktopSourceNode && this.desktopAudioCtx && this.desktopAudioCtx.state === 'running') {
+        const track = this.playlist[this.currentTrackIndex];
+        return Math.min(track.durationSec, Math.max(0, this.desktopPlayStartOffset + (this.desktopAudioCtx.currentTime - this.desktopPlayStartCtxTime)));
+      }
+      if (!this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration) && !this.audioEl.paused) {
+        return this.audioEl.currentTime;
+      }
     }
     return this.elapsedSec;
   }
 
   cacheDOM() {
-    this.desktopView = document.getElementById('ed3DesktopView');
-    this.phoneView = document.getElementById('ed3PhoneView');
-
-    // Desktop mini-player & carrousel
-    this.mpPlayBtn = document.getElementById('ed3MpPlayBtn');
-    this.mpPlayIcon = document.getElementById('ed3MpPlayIcon');
-    this.mpCoverImg = document.getElementById('ed3MpCoverImg');
-    this.mpMarqueeTrack = document.getElementById('ed3MpMarqueeTrack');
-    this.connDotDesktop = document.getElementById('ed3ConnDotDesktop');
-
-    this.carouselStage = document.getElementById('ed3CarouselStage');
-    this.carouselTrack = document.getElementById('ed3CarouselTrack');
-
-    // QR & view switches
-    this.openQrBtn = document.getElementById('ed3OpenQrBtn');
-    this.closeQrBtn = document.getElementById('ed3CloseQrBtn');
-    this.qrModalBackdrop = document.getElementById('ed3QrModalBackdrop');
-    this.qrSvgContainer = document.getElementById('ed3QrSvgContainer');
-    this.qrRoomLabel = document.getElementById('ed3QrRoomLabel');
-    this.qrUrlInput = document.getElementById('ed3QrUrlInput');
-    this.qrHint = document.getElementById('ed3QrHint');
-    this.switchToPhoneBtn = document.getElementById('ed3SwitchToPhoneBtn');
-    this.switchToDesktopBtn = document.getElementById('ed3SwitchToDesktopBtn');
-
-    // Phone View (Stand 1, 2 & 3)
-    this.connDotPhone = document.getElementById('ed3ConnDotPhone');
-    this.ghentMapCard = document.getElementById('ghentMapCard');
-    this.searchInput = document.getElementById('searchInput');
-    this.sortBtn = document.getElementById('sortBtn');
-    this.shuffleBtn = document.getElementById('shuffleBtn');
-    this.bigPlayBtn = document.getElementById('bigPlayBtn');
-    this.bigPlayIcon = document.getElementById('bigPlayIcon');
-    this.tracklistEl = document.getElementById('tracklist');
-
-    this.miniBar = document.getElementById('bottomMiniBar');
-    this.miniOpenSheetArea = document.getElementById('miniOpenSheetArea');
-    this.miniCover = document.getElementById('miniCover');
-    this.miniSongTitle = document.getElementById('miniSongTitle');
-    this.miniSongArtist = document.getElementById('miniSongArtist');
-    this.miniPlayBtn = document.getElementById('miniPlayBtn');
-    this.miniPlayIcon = document.getElementById('miniPlayIcon');
-    this.miniScrubber = document.getElementById('miniScrubber');
-    this.miniScrubberFill = document.getElementById('miniScrubberFill');
-    this.miniScrubberThumb = document.getElementById('miniScrubberThumb');
-    this.miniElapsed = document.getElementById('miniElapsed');
-    this.miniDuration = document.getElementById('miniDuration');
-
-    this.expandedSheet = document.getElementById('expandedSheet');
-    this.sheetCoverBox = document.getElementById('sheetCoverBox');
-    this.sheetCoverImg = document.getElementById('sheetCoverImg');
-    this.sheetCoverText = document.getElementById('sheetCoverText');
-    this.sheetCollapseBtn = document.getElementById('sheetCollapseBtn');
-    this.sheetSongTitle = document.getElementById('sheetSongTitle');
-    this.sheetSongArtist = document.getElementById('sheetSongArtist');
-    this.prevTrackBtn = document.getElementById('prevTrackBtn');
-    this.nextTrackBtn = document.getElementById('nextTrackBtn');
-    this.sheetPlayBtn = document.getElementById('sheetPlayBtn');
-    this.sheetPlayIcon = document.getElementById('sheetPlayIcon');
-    this.sheetScrubber = document.getElementById('sheetScrubber');
-    this.sheetScrubberFill = document.getElementById('sheetScrubberFill');
-    this.sheetScrubberThumb = document.getElementById('sheetScrubberThumb');
-    this.sheetElapsed = document.getElementById('sheetElapsed');
-    this.sheetDuration = document.getElementById('sheetDuration');
+    const id = (k) => document.getElementById(k);
+    this.desktopView = id('ed3DesktopView');
+    this.phoneView = id('ed3PhoneView');
+    this.mpPlayBtn = id('ed3MpPlayBtn');
+    this.mpPlayIcon = id('ed3MpPlayIcon');
+    this.mpCoverImg = id('ed3MpCoverImg');
+    this.mpMarqueeTrack = id('ed3MpMarqueeTrack');
+    this.connDotDesktop = id('ed3ConnDotDesktop');
+    this.carouselStage = id('ed3CarouselStage');
+    this.carouselTrack = id('ed3CarouselTrack');
+    this.openQrBtn = id('ed3OpenQrBtn');
+    this.closeQrBtn = id('ed3CloseQrBtn');
+    this.qrModalBackdrop = id('ed3QrModalBackdrop');
+    this.qrSvgContainer = id('ed3QrSvgContainer');
+    this.qrRoomLabel = id('ed3QrRoomLabel');
+    this.qrUrlInput = id('ed3QrUrlInput');
+    this.qrHint = id('ed3QrHint');
+    this.switchToPhoneBtn = id('ed3SwitchToPhoneBtn');
+    this.switchToDesktopBtn = id('ed3SwitchToDesktopBtn');
+    this.connDotPhone = id('ed3ConnDotPhone');
+    this.ghentMapCard = id('ghentMapCard');
+    this.searchInput = id('searchInput');
+    this.sortBtn = id('sortBtn');
+    this.shuffleBtn = id('shuffleBtn');
+    this.bigPlayBtn = id('bigPlayBtn');
+    this.bigPlayIcon = id('bigPlayIcon');
+    this.tracklistEl = id('tracklist');
+    this.miniBar = id('bottomMiniBar');
+    this.miniOpenSheetArea = id('miniOpenSheetArea');
+    this.miniCover = id('miniCover');
+    this.miniSongTitle = id('miniSongTitle');
+    this.miniSongArtist = id('miniSongArtist');
+    this.miniPlayBtn = id('miniPlayBtn');
+    this.miniPlayIcon = id('miniPlayIcon');
+    this.miniScrubber = id('miniScrubber');
+    this.miniScrubberFill = id('miniScrubberFill');
+    this.miniScrubberThumb = id('miniScrubberThumb');
+    this.miniElapsed = id('miniElapsed');
+    this.miniDuration = id('miniDuration');
+    this.expandedSheet = id('expandedSheet');
+    this.sheetCoverBox = id('sheetCoverBox');
+    this.sheetCoverImg = id('sheetCoverImg');
+    this.sheetCoverText = id('sheetCoverText');
+    this.sheetCollapseBtn = id('sheetCollapseBtn');
+    this.sheetSongTitle = id('sheetSongTitle');
+    this.sheetSongArtist = id('sheetSongArtist');
+    this.prevTrackBtn = id('prevTrackBtn');
+    this.nextTrackBtn = id('nextTrackBtn');
+    this.sheetPlayBtn = id('sheetPlayBtn');
+    this.sheetPlayIcon = id('sheetPlayIcon');
+    this.sheetScrubber = id('sheetScrubber');
+    this.sheetScrubberFill = id('sheetScrubberFill');
+    this.sheetScrubberThumb = id('sheetScrubberThumb');
+    this.sheetElapsed = id('sheetElapsed');
+    this.sheetDuration = id('sheetDuration');
   }
 
   bindEvents() {
     document.addEventListener('pointerdown', () => {
-      if (this.role === 'desktop') {
-        this.primeDesktopAudio();
-      }
+      if (this.role === 'desktop') this.unlockDesktopAudio();
     }, { passive: true });
 
     this.mpPlayBtn.addEventListener('click', () => {
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-      this.hasPrimedAudio = true;
+      this.unlockDesktopAudio();
       this.hasSelectedSong = true;
       this.togglePlay(true);
     });
@@ -255,13 +413,7 @@ class EditionThreeController {
         this.isExpanded = false;
         this.isPlaying = true;
         this.syncLocalAudioPlayback();
-        this.broadcastState({
-          type: 'SELECT_TRACK',
-          trackIndex: this.currentTrackIndex,
-          elapsedSec: this.elapsedSec,
-          isPlaying: true,
-          audioTarget: this.audioTarget
-        });
+        this.broadcastState({ type: 'SELECT_TRACK', trackIndex: this.currentTrackIndex, elapsedSec: this.elapsedSec, isPlaying: true, audioTarget: this.audioTarget });
       } else {
         this.togglePlay(true);
       }
@@ -281,6 +433,9 @@ class EditionThreeController {
 
     // GSM (links) / LAPTOP (rechts) slider: tikken én vegen
     document.querySelectorAll('[data-device-slider]').forEach((sliderEl) => {
+      sliderEl.style.touchAction = 'none';
+      sliderEl.style.userSelect = 'none';
+      sliderEl.style.webkitUserSelect = 'none';
       let downX = 0;
       let isSliding = false;
 
@@ -288,9 +443,7 @@ class EditionThreeController {
         e.stopPropagation();
         isSliding = true;
         downX = e.clientX;
-        if (sliderEl.setPointerCapture) {
-          try { sliderEl.setPointerCapture(e.pointerId); } catch (err) {}
-        }
+        try { sliderEl.setPointerCapture(e.pointerId); } catch (err) {}
       });
 
       sliderEl.addEventListener('pointerup', (e) => {
@@ -298,28 +451,18 @@ class EditionThreeController {
         isSliding = false;
         e.stopPropagation();
         e.preventDefault();
-        if (sliderEl.hasPointerCapture && sliderEl.hasPointerCapture(e.pointerId)) {
-          try { sliderEl.releasePointerCapture(e.pointerId); } catch (err) {}
-        }
+        try { if (sliderEl.hasPointerCapture(e.pointerId)) sliderEl.releasePointerCapture(e.pointerId); } catch (err) {}
         if (typeof soundEngine !== 'undefined') soundEngine.unlock();
         this.lastSliderHandledAt = performance.now();
-
         const dx = e.clientX - downX;
-        let nextTarget;
-        if (Math.abs(dx) > 10) {
-          nextTarget = dx > 0 ? 'laptop' : 'phone';
-        } else {
-          const rect = sliderEl.getBoundingClientRect();
-          nextTarget = (e.clientX - rect.left) > rect.width * 0.5 ? 'laptop' : 'phone';
-        }
-        this.setAudioTarget(nextTarget, true);
+        const rect = sliderEl.getBoundingClientRect();
+        const target = Math.abs(dx) > 10 ? (dx > 0 ? 'laptop' : 'phone') : ((e.clientX - rect.left) > rect.width * 0.5 ? 'laptop' : 'phone');
+        this.setAudioTarget(target, true);
       });
 
       sliderEl.addEventListener('pointercancel', (e) => {
         isSliding = false;
-        if (sliderEl.hasPointerCapture && sliderEl.hasPointerCapture(e.pointerId)) {
-          try { sliderEl.releasePointerCapture(e.pointerId); } catch (err) {}
-        }
+        try { if (sliderEl.hasPointerCapture(e.pointerId)) sliderEl.releasePointerCapture(e.pointerId); } catch (err) {}
       });
 
       sliderEl.addEventListener('click', (e) => {
@@ -359,16 +502,14 @@ class EditionThreeController {
 
     this.sortBtn.addEventListener('click', () => {
       this.sortMode = (this.sortMode + 1) % 3;
-      const labels = ['SORT', 'A–Z', 'DUUR'];
-      this.sortBtn.textContent = labels[this.sortMode];
+      this.sortBtn.textContent = ['SORT', 'A–Z', 'DUUR'][this.sortMode];
       this.renderPhoneTracklist();
     });
 
     this.attachScrubber(this.miniScrubber);
     this.attachScrubber(this.sheetScrubber);
 
-    const getSlideSpacingPx = () => Math.min(window.innerWidth * 0.298, 442);
-
+    const getSpacing = () => Math.min(window.innerWidth * 0.298, 442);
     this.carouselStage.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
@@ -382,108 +523,67 @@ class EditionThreeController {
       this.dragVelocity = 0;
       this.carouselStage.setPointerCapture(e.pointerId);
     });
-
     this.carouselStage.addEventListener('pointermove', (e) => {
       if (!this.isDraggingCarousel) return;
       const now = performance.now();
       const dt = Math.max(1, now - this.lastDragTime);
-      const spacing = getSlideSpacingPx();
-
-      const dxTotal = e.clientX - this.dragStartX;
-      const dxStep = e.clientX - this.lastDragX;
-      this.dragDistance = Math.abs(dxTotal);
-
-      this.carouselPos = this.dragStartPos - dxTotal / spacing;
+      const sp = getSpacing();
+      this.dragDistance = Math.abs(e.clientX - this.dragStartX);
+      this.carouselPos = this.dragStartPos - (e.clientX - this.dragStartX) / sp;
       this.carouselTargetPos = this.carouselPos;
-      this.dragVelocity = -(dxStep / spacing) / (dt / 16.67);
-
+      this.dragVelocity = -((e.clientX - this.lastDragX) / sp) / (dt / 16.67);
       this.lastDragX = e.clientX;
       this.lastDragTime = now;
     });
-
-    const endCarouselDrag = (e) => {
+    const endDrag = (e) => {
       if (!this.isDraggingCarousel) return;
       this.isDraggingCarousel = false;
-      if (e && e.pointerId !== undefined && this.carouselStage.hasPointerCapture(e.pointerId)) {
-        this.carouselStage.releasePointerCapture(e.pointerId);
-      }
-
+      try { if (e && this.carouselStage.hasPointerCapture(e.pointerId)) this.carouselStage.releasePointerCapture(e.pointerId); } catch (err) {}
       if (this.dragDistance < 8 && e && typeof e.clientX === 'number') {
         const vw = window.innerWidth;
-        if (e.clientX < vw * 0.34) {
-          this.carouselTargetPos = Math.round(this.carouselPos) - 1;
-          return;
-        } else if (e.clientX > vw * 0.66) {
-          this.carouselTargetPos = Math.round(this.carouselPos) + 1;
-          return;
-        }
+        if (e.clientX < vw * 0.34) { this.carouselTargetPos = Math.round(this.carouselPos) - 1; return; }
+        if (e.clientX > vw * 0.66) { this.carouselTargetPos = Math.round(this.carouselPos) + 1; return; }
       }
-
-      const deltaFromStart = this.carouselPos - this.dragStartPos;
-      const momentum = Math.max(-1.2, Math.min(1.2, this.dragVelocity * 3.8));
-      let projected = this.carouselPos + momentum;
-
-      if (Math.abs(deltaFromStart) > 0.14 && Math.round(projected) === Math.round(this.dragStartPos)) {
-        projected = this.dragStartPos + Math.sign(deltaFromStart);
-      }
-
-      this.carouselTargetPos = Math.round(projected);
+      const d = this.carouselPos - this.dragStartPos;
+      let proj = this.carouselPos + Math.max(-1.2, Math.min(1.2, this.dragVelocity * 3.8));
+      if (Math.abs(d) > 0.14 && Math.round(proj) === Math.round(this.dragStartPos)) proj = this.dragStartPos + Math.sign(d);
+      this.carouselTargetPos = Math.round(proj);
     };
-
-    this.carouselStage.addEventListener('pointerup', endCarouselDrag);
-    this.carouselStage.addEventListener('pointercancel', endCarouselDrag);
-
+    this.carouselStage.addEventListener('pointerup', endDrag);
+    this.carouselStage.addEventListener('pointercancel', endDrag);
     this.carouselStage.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-      const spacing = getSlideSpacingPx();
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-
-      this.carouselTargetPos += delta / (spacing * 1.15);
+      this.carouselTargetPos += delta / (getSpacing() * 1.15);
       this.wheelDeltaAccum += delta;
-
       clearTimeout(this.wheelSnapTimeout);
       this.wheelSnapTimeout = setTimeout(() => {
         const base = Math.round(this.carouselPos);
-        if (Math.abs(this.wheelDeltaAccum) > 22 && Math.round(this.carouselTargetPos) === base) {
-          this.carouselTargetPos = base + Math.sign(this.wheelDeltaAccum);
-        } else {
-          this.carouselTargetPos = Math.round(this.carouselTargetPos);
-        }
+        this.carouselTargetPos = (Math.abs(this.wheelDeltaAccum) > 22 && Math.round(this.carouselTargetPos) === base)
+          ? base + Math.sign(this.wheelDeltaAccum) : Math.round(this.carouselTargetPos);
         this.wheelDeltaAccum = 0;
       }, 130);
     }, { passive: false });
 
     window.addEventListener('keydown', (e) => {
       if (document.activeElement === this.searchInput || document.activeElement === this.qrUrlInput) return;
-      if (e.key === 'ArrowLeft') {
-        this.carouselTargetPos = Math.round(this.carouselTargetPos) - 1;
-      }
-      if (e.key === 'ArrowRight') {
-        this.carouselTargetPos = Math.round(this.carouselTargetPos) + 1;
-      }
-      if (e.key === ' ') {
-        e.preventDefault();
-        this.togglePlay(true);
-      }
+      if (e.key === 'ArrowLeft') this.carouselTargetPos = Math.round(this.carouselTargetPos) - 1;
+      if (e.key === 'ArrowRight') this.carouselTargetPos = Math.round(this.carouselTargetPos) + 1;
+      if (e.key === ' ') { e.preventDefault(); this.togglePlay(true); }
     });
 
     this.switchToPhoneBtn.addEventListener('click', () => this.applyViewMode('phone'));
     this.switchToDesktopBtn.addEventListener('click', () => this.applyViewMode('desktop'));
-
     this.openQrBtn.addEventListener('click', () => {
       if (typeof soundEngine !== 'undefined') soundEngine.unlock();
-      this.primeDesktopAudio();
+      this.unlockDesktopAudio();
       this.updateQrModalContent();
       this.qrModalBackdrop.classList.remove('ed3-hidden');
     });
-    this.closeQrBtn.addEventListener('click', () => {
-      this.qrModalBackdrop.classList.add('ed3-hidden');
-    });
+    this.closeQrBtn.addEventListener('click', () => this.qrModalBackdrop.classList.add('ed3-hidden'));
     this.qrModalBackdrop.addEventListener('click', (e) => {
-      if (e.target === this.qrModalBackdrop) {
-        this.qrModalBackdrop.classList.add('ed3-hidden');
-      }
+      if (e.target === this.qrModalBackdrop) this.qrModalBackdrop.classList.add('ed3-hidden');
     });
     this.qrUrlInput.addEventListener('input', (e) => {
       const val = e.target.value.trim();
@@ -495,34 +595,28 @@ class EditionThreeController {
   }
 
   attachScrubber(el) {
-    const applyX = (clientX, broadcastNow) => {
-      const rect = el.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const track = this.playlist[this.currentTrackIndex];
-      this.seekTo(ratio * track.durationSec, broadcastNow);
+    const applyX = (cx, send) => {
+      const r = el.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (cx - r.left) / r.width));
+      this.seekTo(ratio * this.playlist[this.currentTrackIndex].durationSec, send);
     };
-
     el.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       this.isScrubbing = true;
       el.setPointerCapture(e.pointerId);
       applyX(e.clientX, true);
     });
-
     el.addEventListener('pointermove', (e) => {
       if (!this.isScrubbing) return;
       const now = performance.now();
-      const shouldSend = (now - this.lastSeekBroadcastTime) > 120;
-      if (shouldSend) this.lastSeekBroadcastTime = now;
-      applyX(e.clientX, shouldSend);
+      const send = (now - this.lastSeekBroadcastTime) > 120;
+      if (send) this.lastSeekBroadcastTime = now;
+      applyX(e.clientX, send);
     });
-
     const stop = (e) => {
       if (!this.isScrubbing) return;
       this.isScrubbing = false;
-      if (e && el.hasPointerCapture(e.pointerId)) {
-        el.releasePointerCapture(e.pointerId);
-      }
+      try { if (e && el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); } catch (err) {}
       this.broadcastState({ type: 'SEEK', elapsedSec: this.elapsedSec });
     };
     el.addEventListener('pointerup', stop);
@@ -533,8 +627,11 @@ class EditionThreeController {
     this.role = mode;
     if (mode === 'phone') {
       this.phoneView.classList.remove('ed3-hidden');
+      this.stopDesktopBuffer();
+      this.setUnlockBannerVisible(false);
     } else {
       this.phoneView.classList.add('ed3-hidden');
+      this.prefetchDesktopBuffer(this.currentTrackIndex).catch(() => {});
     }
     this.syncLocalAudioPlayback();
   }
@@ -547,10 +644,9 @@ class EditionThreeController {
   setAudioTarget(target, broadcast = true) {
     const normalized = target === 'laptop' ? 'laptop' : 'phone';
     if (normalized === this.audioTarget) return;
-
-    const currentExactTime = this.getAccurateCurrentTime();
-    this.elapsedSec = currentExactTime;
-    this.pendingSeekSec = currentExactTime;
+    const t = this.getAccurateCurrentTime();
+    this.elapsedSec = t;
+    this.pendingSeekSec = t;
     this.audioTarget = normalized;
     this.lastTargetSwitchAt = performance.now();
 
@@ -559,11 +655,10 @@ class EditionThreeController {
         type: 'SET_AUDIO_TARGET',
         audioTarget: this.audioTarget,
         trackIndex: this.currentTrackIndex,
-        elapsedSec: currentExactTime,
+        elapsedSec: t,
         isPlaying: this.isPlaying
       });
     }
-
     this.syncLocalAudioPlayback();
     this.syncPhonePlayerUI();
   }
@@ -574,129 +669,96 @@ class EditionThreeController {
       const clamped = Math.max(0, Math.min(Math.max(0, this.audioEl.duration - 0.1), this.pendingSeekSec));
       this.pendingSeekSec = null;
       if (Math.abs(this.audioEl.currentTime - clamped) > 0.35) {
-        try {
-          this.audioEl.currentTime = clamped;
-        } catch (e) {}
+        try { this.audioEl.currentTime = clamped; } catch (e) {}
       }
     }
   }
 
   setupAudioHandlers() {
     this.audioEl.addEventListener('error', () => {
-      if (!this.audioEl.src || this.isPrimingAudio) return;
+      if (!this.audioEl.src) return;
+      if (this.role === 'desktop' && !this.desktopBufferFailed.has(this.currentTrackIndex)) return;
       this.useSynthFallback = true;
-      if (this.isPlaying && this.shouldPlayAudioHere()) {
-        this.startSynthLoop();
-      }
+      if (this.isPlaying && this.shouldPlayAudioHere()) this.startSynthLoop();
     });
-
     this.audioEl.addEventListener('loadedmetadata', () => {
-      if (this.audioElTrackIndex !== this.currentTrackIndex) return;
-      if (this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-        const track = this.playlist[this.currentTrackIndex];
-        track.durationSec = Math.round(this.audioEl.duration);
-        track.durationLabel = this.formatTime(track.durationSec);
-        if (this.pendingSeekSec !== null) {
-          this.applyPendingSeekIfReady();
-        } else if (this.isPlaying && this.shouldPlayAudioHere() && this.elapsedSec > 1 && Math.abs(this.audioEl.currentTime - this.elapsedSec) > 0.8) {
-          try {
-            this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1));
-          } catch (e) {}
+      if (this.audioElTrackIndex !== this.currentTrackIndex || !this.audioEl.duration || Number.isNaN(this.audioEl.duration)) return;
+      const track = this.playlist[this.currentTrackIndex];
+      track.durationSec = Math.round(this.audioEl.duration);
+      track.durationLabel = this.formatTime(track.durationSec);
+      if (this.role !== 'desktop') {
+        if (this.pendingSeekSec !== null) this.applyPendingSeekIfReady();
+        else if (this.isPlaying && this.shouldPlayAudioHere() && this.elapsedSec > 1 && Math.abs(this.audioEl.currentTime - this.elapsedSec) > 0.8) {
+          try { this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1)); } catch (e) {}
         }
-        this.updateScrubberUI();
       }
+      this.updateScrubberUI();
     });
-
     this.audioEl.addEventListener('canplay', () => {
       if (this.audioElTrackIndex !== this.currentTrackIndex) return;
       this.useSynthFallback = false;
       this.stopSynthLoop();
-      if (this.pendingSeekSec !== null) {
-        this.applyPendingSeekIfReady();
-      }
-      if (!this.isPrimingAudio && this.isPlaying && this.shouldPlayAudioHere() && this.audioEl.paused) {
-        this.syncLocalAudioPlayback();
-      }
+      if (this.pendingSeekSec !== null && this.role !== 'desktop') this.applyPendingSeekIfReady();
     });
-
     this.audioEl.addEventListener('ended', () => {
-      if (!this.shouldPlayAudioHere()) return;
+      if (!this.shouldPlayAudioHere() || (this.role === 'desktop' && this.desktopSourceNode)) return;
       this.nextSong(true);
     });
 
-    this.progressTimer = setInterval(() => {
+    setInterval(() => {
       if (!this.isPlaying || this.isScrubbing) return;
       const track = this.playlist[this.currentTrackIndex];
-
       if (this.shouldPlayAudioHere()) {
-        if (!this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration) && !this.audioEl.paused) {
+        if (this.role === 'desktop' && this.desktopSourceNode && this.desktopAudioCtx && this.desktopAudioCtx.state === 'running') {
+          this.elapsedSec = Math.min(track.durationSec, Math.max(0, this.desktopPlayStartOffset + (this.desktopAudioCtx.currentTime - this.desktopPlayStartCtxTime)));
+        } else if (!this.useSynthFallback && this.audioEl.duration && !Number.isNaN(this.audioEl.duration) && !this.audioEl.paused) {
           this.elapsedSec = this.audioEl.currentTime;
         } else if (this.useSynthFallback) {
           this.elapsedSec += 0.25;
-          if (this.elapsedSec >= track.durationSec) {
-            this.nextSong(true);
-            return;
-          }
+          if (this.elapsedSec >= track.durationSec) { this.nextSong(true); return; }
         }
-
         const now = performance.now();
         if (this.isConnected && now - this.lastHeartbeatTime > 500) {
           this.lastHeartbeatTime = now;
-          this.broadcastState({
-            type: 'SYNC_TIME',
-            trackIndex: this.currentTrackIndex,
-            elapsedSec: this.elapsedSec,
-            audioTarget: this.audioTarget
-          });
+          this.broadcastState({ type: 'SYNC_TIME', trackIndex: this.currentTrackIndex, elapsedSec: this.elapsedSec, audioTarget: this.audioTarget });
         }
       } else {
         this.elapsedSec = Math.min(track.durationSec, this.elapsedSec + 0.25);
       }
-
       this.updateScrubberUI();
     }, 250);
   }
 
-  syncLocalAudioPlayback() {
-    if (this.isPlaying && this.shouldPlayAudioHere()) {
-      this.isPrimingAudio = false;
-      this.audioEl.muted = false;
-      if (!this.useSynthFallback) {
-        if (this.pendingSeekSec === null && this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-          if (Math.abs(this.audioEl.currentTime - this.elapsedSec) > 0.5) {
-            try {
-              this.audioEl.currentTime = Math.max(0, Math.min(Math.max(0, this.audioEl.duration - 0.1), this.elapsedSec));
-            } catch (e) {}
-          }
-        } else {
-          this.applyPendingSeekIfReady();
-        }
-
-        const playPromise = this.audioEl.play();
-        if (playPromise && typeof playPromise.then === 'function') {
-          playPromise.then(() => {
-            this.hasPrimedAudio = true;
-            this.setUnlockBannerVisible(false);
-            if (!this.isPlaying || !this.shouldPlayAudioHere()) {
-              this.audioEl.pause();
-            }
-          }).catch((err) => {
-            if (!err) return;
-            if (err.name === 'NotAllowedError') {
-              if (this.role === 'desktop') {
-                this.setUnlockBannerVisible(true);
-              }
-            } else if (err.name !== 'AbortError') {
-              this.useSynthFallback = true;
-              this.startSynthLoop();
-            }
-          });
-        }
-      } else {
-        this.startSynthLoop();
+  playHtmlAudioFallback() {
+    this.audioEl.muted = false;
+    if (this.useSynthFallback) { this.startSynthLoop(); return; }
+    if (this.pendingSeekSec === null && this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
+      if (Math.abs(this.audioEl.currentTime - this.elapsedSec) > 0.5) {
+        try { this.audioEl.currentTime = Math.max(0, Math.min(Math.max(0, this.audioEl.duration - 0.1), this.elapsedSec)); } catch (e) {}
       }
     } else {
+      this.applyPendingSeekIfReady();
+    }
+    const p = this.audioEl.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        this.setUnlockBannerVisible(false);
+        if (!this.isPlaying || !this.shouldPlayAudioHere()) this.audioEl.pause();
+      }).catch((err) => {
+        if (!err) return;
+        if (err.name === 'NotAllowedError') { if (this.role === 'desktop') this.setUnlockBannerVisible(true); }
+        else if (err.name !== 'AbortError') { this.useSynthFallback = true; this.startSynthLoop(); }
+      });
+    }
+  }
+
+  syncLocalAudioPlayback() {
+    if (this.isPlaying && this.shouldPlayAudioHere()) {
+      if (this.role === 'desktop') this.startDesktopBufferPlayback(this.currentTrackIndex, this.elapsedSec);
+      else { this.stopDesktopBuffer(); this.playHtmlAudioFallback(); }
+    } else {
       this.setUnlockBannerVisible(false);
+      this.stopDesktopBuffer();
       this.audioEl.pause();
       this.stopSynthLoop();
     }
@@ -704,27 +766,17 @@ class EditionThreeController {
 
   ensureAudioContext() {
     if (!this.audioCtx) {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return null;
-      this.audioCtx = new AudioContextClass();
-
-      const compressor = this.audioCtx.createDynamicsCompressor();
-      compressor.threshold.value = -24;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 6;
-      compressor.attack.value = 0.01;
-      compressor.release.value = 0.25;
-
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      this.audioCtx = new AC();
+      const comp = this.audioCtx.createDynamicsCompressor();
       this.masterGain = this.audioCtx.createGain();
       this.masterGain.gain.value = 0.14;
-
-      compressor.connect(this.masterGain);
+      comp.connect(this.masterGain);
       this.masterGain.connect(this.audioCtx.destination);
-      this.compressorNode = compressor;
+      this.compressorNode = comp;
     }
-    if (this.audioCtx.state === 'suspended') {
-      this.audioCtx.resume();
-    }
+    if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
     return this.audioCtx;
   }
 
@@ -732,52 +784,36 @@ class EditionThreeController {
     this.stopSynthLoop();
     const ctx = this.ensureAudioContext();
     if (!ctx) return;
-
     const track = this.playlist[this.currentTrackIndex];
     const beatMs = Math.round((60 / track.tempo) * 1000);
     let step = 0;
     const ratios = [1, 1.2, 1.5, 1.333];
-
-    const playPulse = () => {
+    const pulse = () => {
       if (!this.isPlaying || !this.useSynthFallback || !this.shouldPlayAudioHere()) return;
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
-      const filter = ctx.createBiquadFilter();
       const env = ctx.createGain();
-
       osc.type = step % 4 === 0 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(track.baseFreq * ratios[step % ratios.length], now);
-
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(460, now);
-
+      osc.frequency.setValueAtTime(track.baseFreq * ratios[step % 4], now);
       env.gain.setValueAtTime(0.0001, now);
-      env.gain.exponentialRampToValueAtTime(0.28, now + 0.06);
+      env.gain.exponentialRampToValueAtTime(0.24, now + 0.05);
       env.gain.exponentialRampToValueAtTime(0.0001, now + (beatMs / 1000) * 0.9);
-
-      osc.connect(filter);
-      filter.connect(env);
+      osc.connect(env);
       env.connect(this.compressorNode);
-
       osc.start(now);
-      osc.stop(now + (beatMs / 1000));
+      osc.stop(now + beatMs / 1000);
       step++;
     };
-
-    playPulse();
-    this.synthInterval = setInterval(playPulse, beatMs);
+    pulse();
+    this.synthInterval = setInterval(pulse, beatMs);
   }
 
   stopSynthLoop() {
-    if (this.synthInterval) {
-      clearInterval(this.synthInterval);
-      this.synthInterval = null;
-    }
+    if (this.synthInterval) { clearInterval(this.synthInterval); this.synthInterval = null; }
   }
 
   loadTrack(index, autoPlay = true, broadcast = true, startAtSec = 0) {
     this.currentTrackIndex = (index + this.playlist.length) % this.playlist.length;
-
     clearTimeout(this.wheelSnapTimeout);
     this.isDraggingCarousel = false;
     this.wheelDeltaAccum = 0;
@@ -788,6 +824,7 @@ class EditionThreeController {
     this.pendingSeekSec = this.elapsedSec > 0 ? this.elapsedSec : null;
 
     const track = this.playlist[this.currentTrackIndex];
+    this.stopDesktopBuffer();
     this.stopSynthLoop();
 
     if (this.currentLoadedAudioSrc !== track.audioSrc) {
@@ -797,112 +834,70 @@ class EditionThreeController {
       this.audioEl.src = track.audioSrc;
       this.audioEl.load();
     } else if (this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-      try {
-        this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1));
-      } catch (e) {}
+      try { this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1)); } catch (e) {}
       this.pendingSeekSec = null;
     }
 
-    this.mpCoverImg.onerror = () => {
-      this.mpCoverImg.onerror = null;
-      this.mpCoverImg.src = track.photos[0];
-    };
-    this.mpCoverImg.src = track.cover;
+    if (this.role === 'desktop') this.prefetchDesktopBuffer(this.currentTrackIndex).catch(() => {});
 
-    const marqueeSnippet = `
-      <span class="ed3-mp-marquee-item">
-        ${this.escapeHtml(track.title)}
-        <span class="ed3-mp-marquee-artist">— ${this.escapeHtml(track.artist)}</span>
-      </span>
-    `;
-    this.mpMarqueeTrack.innerHTML = marqueeSnippet + marqueeSnippet;
+    this.mpCoverImg.onerror = () => { this.mpCoverImg.onerror = null; this.mpCoverImg.src = track.photos[0]; };
+    this.mpCoverImg.src = track.cover;
+    const snip = `<span class="ed3-mp-marquee-item">${this.escapeHtml(track.title)}<span class="ed3-mp-marquee-artist">— ${this.escapeHtml(track.artist)}</span></span>`;
+    this.mpMarqueeTrack.innerHTML = snip + snip;
 
     this.renderCarousel();
-
-    if (autoPlay) {
-      this.isPlaying = true;
-    }
+    if (autoPlay) this.isPlaying = true;
     this.syncLocalAudioPlayback();
     this.syncPhonePlayerUI();
     this.updateTracklistActiveStates();
 
     if (broadcast) {
-      this.broadcastState({
-        type: 'SELECT_TRACK',
-        trackIndex: this.currentTrackIndex,
-        elapsedSec: this.elapsedSec,
-        isPlaying: this.isPlaying,
-        audioTarget: this.audioTarget
-      });
+      this.broadcastState({ type: 'SELECT_TRACK', trackIndex: this.currentTrackIndex, elapsedSec: this.elapsedSec, isPlaying: this.isPlaying, audioTarget: this.audioTarget });
     }
   }
 
   selectSongFromPhone(idx) {
-    if (idx === this.currentTrackIndex && this.hasSelectedSong) {
-      this.togglePlay(true);
-      return;
-    }
+    if (idx === this.currentTrackIndex && this.hasSelectedSong) { this.togglePlay(true); return; }
     this.hasSelectedSong = true;
     this.loadTrack(idx, true, true, 0);
   }
 
-  prevSong(broadcast = true) {
-    this.hasSelectedSong = true;
-    this.loadTrack(this.currentTrackIndex - 1, true, broadcast, 0);
-  }
+  prevSong(broadcast = true) { this.hasSelectedSong = true; this.loadTrack(this.currentTrackIndex - 1, true, broadcast, 0); }
 
   nextSong(broadcast = true) {
     this.hasSelectedSong = true;
     if (this.isShuffle) {
-      let next = Math.floor(Math.random() * this.playlist.length);
-      if (next === this.currentTrackIndex && this.playlist.length > 1) {
-        next = (next + 1) % this.playlist.length;
-      }
-      this.loadTrack(next, true, broadcast, 0);
+      let n = Math.floor(Math.random() * this.playlist.length);
+      if (n === this.currentTrackIndex && this.playlist.length > 1) n = (n + 1) % this.playlist.length;
+      this.loadTrack(n, true, broadcast, 0);
     } else {
       this.loadTrack(this.currentTrackIndex + 1, true, broadcast, 0);
     }
   }
 
   setPlaying(shouldPlay, broadcast = true) {
+    if (!shouldPlay) this.elapsedSec = this.getAccurateCurrentTime();
     this.isPlaying = shouldPlay;
-    if (!shouldPlay) {
-      this.elapsedSec = this.getAccurateCurrentTime();
-    }
     this.syncLocalAudioPlayback();
     this.syncPhonePlayerUI();
-
-    if (broadcast) {
-      this.broadcastState({
-        type: 'SET_PLAYING',
-        isPlaying: this.isPlaying,
-        elapsedSec: this.elapsedSec
-      });
-    }
+    if (broadcast) this.broadcastState({ type: 'SET_PLAYING', isPlaying: this.isPlaying, elapsedSec: this.elapsedSec });
   }
 
-  togglePlay(broadcast = true) {
-    this.setPlaying(!this.isPlaying, broadcast);
-  }
+  togglePlay(broadcast = true) { this.setPlaying(!this.isPlaying, broadcast); }
 
   seekTo(seconds, broadcast = true) {
     const track = this.playlist[this.currentTrackIndex];
     this.elapsedSec = Math.max(0, Math.min(track.durationSec, seconds));
-    if (this.shouldPlayAudioHere() && !this.useSynthFallback && this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
-      try {
-        this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1));
-      } catch (e) {}
+    if (this.shouldPlayAudioHere()) {
+      if (this.role === 'desktop' && this.isPlaying) this.startDesktopBufferPlayback(this.currentTrackIndex, this.elapsedSec);
+      else if (!this.useSynthFallback && this.audioEl.readyState >= 1 && this.audioEl.duration && !Number.isNaN(this.audioEl.duration)) {
+        try { this.audioEl.currentTime = Math.min(this.elapsedSec, Math.max(0, this.audioEl.duration - 0.1)); } catch (e) {}
+      } else this.pendingSeekSec = this.elapsedSec;
     } else {
       this.pendingSeekSec = this.elapsedSec;
     }
     this.updateScrubberUI();
-
-    if (broadcast) {
-      this.broadcastState({
-        type: 'SEEK',
-        elapsedSec: this.elapsedSec
-      });
-    }
+    if (broadcast) this.broadcastState({ type: 'SEEK', elapsedSec: this.elapsedSec });
   }
 
   syncPhonePlayerUI() {
@@ -912,17 +907,13 @@ class EditionThreeController {
 
     this.miniBar.classList.toggle('visible', this.hasSelectedSong && !this.isExpanded);
     this.expandedSheet.classList.toggle('open', this.hasSelectedSong && this.isExpanded);
-
     this.phoneView.classList.toggle('has-mini', this.hasSelectedSong && !this.isExpanded);
     this.phoneView.classList.toggle('has-expanded', this.hasSelectedSong && this.isExpanded);
-
     this.shuffleBtn.classList.toggle('active', this.isShuffle);
 
-    document.querySelectorAll('[data-device-slider]').forEach((sliderEl) => {
-      sliderEl.classList.toggle('is-laptop', isLaptop);
-      sliderEl.querySelectorAll('.device-slot-btn').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.dataset.device === this.audioTarget);
-      });
+    document.querySelectorAll('[data-device-slider]').forEach((el) => {
+      el.classList.toggle('is-laptop', isLaptop);
+      el.querySelectorAll('.device-slot-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.device === this.audioTarget));
     });
 
     if (this.miniCover.dataset.cover !== track.cover) {
@@ -931,13 +922,7 @@ class EditionThreeController {
       const img = document.createElement('img');
       img.src = track.cover;
       img.alt = track.title;
-      img.onerror = () => {
-        img.onerror = () => {
-          img.onerror = null;
-          this.miniCover.textContent = num;
-        };
-        img.src = track.photos[0];
-      };
+      img.onerror = () => { img.onerror = () => { img.onerror = null; this.miniCover.textContent = num; }; img.src = track.photos[0]; };
       this.miniCover.appendChild(img);
     }
     this.miniSongTitle.textContent = track.title.toUpperCase();
@@ -961,15 +946,13 @@ class EditionThreeController {
     this.sheetSongTitle.textContent = track.title.toUpperCase();
     this.sheetSongArtist.textContent = track.artist.toUpperCase();
 
-    const pauseSvg = '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>';
-    const playSvg = '<polygon points="6,4 20,12 6,20"></polygon>';
-    const iconSvg = this.isPlaying ? pauseSvg : playSvg;
-
-    this.mpPlayIcon.innerHTML = iconSvg;
-    this.bigPlayIcon.innerHTML = iconSvg;
-    this.miniPlayIcon.innerHTML = iconSvg;
-    this.sheetPlayIcon.innerHTML = iconSvg;
-
+    const icon = this.isPlaying
+      ? '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>'
+      : '<polygon points="6,4 20,12 6,20"></polygon>';
+    this.mpPlayIcon.innerHTML = icon;
+    this.bigPlayIcon.innerHTML = icon;
+    this.miniPlayIcon.innerHTML = icon;
+    this.sheetPlayIcon.innerHTML = icon;
     this.updateScrubberUI();
   }
 
@@ -980,18 +963,15 @@ class EditionThreeController {
 
   updateScrubberUI() {
     const track = this.playlist[this.currentTrackIndex];
-    const ratio = track.durationSec > 0 ? Math.min(1, this.elapsedSec / track.durationSec) : 0;
-    const pct = `${(ratio * 100).toFixed(2)}%`;
-    const elapsedStr = this.formatTime(this.elapsedSec);
-
+    const pct = `${((track.durationSec > 0 ? Math.min(1, this.elapsedSec / track.durationSec) : 0) * 100).toFixed(2)}%`;
+    const eStr = this.formatTime(this.elapsedSec);
     this.miniScrubberFill.style.width = pct;
     this.miniScrubberThumb.style.left = pct;
-    this.miniElapsed.textContent = elapsedStr;
+    this.miniElapsed.textContent = eStr;
     this.miniDuration.textContent = track.durationLabel;
-
     this.sheetScrubberFill.style.width = pct;
     this.sheetScrubberThumb.style.left = pct;
-    this.sheetElapsed.textContent = elapsedStr;
+    this.sheetElapsed.textContent = eStr;
     this.sheetDuration.textContent = track.durationLabel;
   }
 
@@ -999,31 +979,20 @@ class EditionThreeController {
     const track = this.playlist[this.currentTrackIndex];
     this.carouselTrack.innerHTML = '';
     this.slideNodes = [];
-
     track.photos.forEach((photoUrl, idx) => {
       const slide = document.createElement('div');
       slide.className = 'ed3-slide';
-
       const img = document.createElement('img');
       img.src = photoUrl;
       img.alt = `${track.title} — foto ${idx + 1}`;
       img.onerror = () => {
-        const fallbackSvg = encodeURIComponent(
-          `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800">` +
-          `<rect width="600" height="800" fill="#181818"/>` +
-          `<rect x="28" y="28" width="544" height="744" fill="none" stroke="#444444" stroke-width="2"/>` +
-          `<text x="300" y="385" fill="#ffffff" font-family="Helvetica, Arial, sans-serif" font-size="22" font-weight="bold" text-anchor="middle">#${track.number} · FOTO 0${idx + 1}</text>` +
-          `<text x="300" y="420" fill="#888888" font-family="Helvetica, Arial, sans-serif" font-size="14" text-anchor="middle">${track.title.toUpperCase()}</text>` +
-          `</svg>`
-        );
-        img.src = `data:image/svg+xml;utf8,${fallbackSvg}`;
+        const fb = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#181818"/><text x="300" y="400" fill="#fff" font-family="Helvetica,sans-serif" font-size="20" text-anchor="middle">#${track.number} · FOTO 0${idx + 1}</text></svg>`);
+        img.src = `data:image/svg+xml;utf8,${fb}`;
       };
-
       slide.appendChild(img);
       this.carouselTrack.appendChild(slide);
       this.slideNodes.push(slide);
     });
-
     this.layoutCarouselSlides();
   }
 
@@ -1031,21 +1000,13 @@ class EditionThreeController {
     const tick = () => {
       if (!this.isDraggingCarousel) {
         const diff = this.carouselTargetPos - this.carouselPos;
-        if (Math.abs(diff) > 0.0005) {
-          this.carouselPos += diff * 0.16;
-        } else {
-          this.carouselPos = this.carouselTargetPos;
-        }
+        this.carouselPos = Math.abs(diff) > 0.0005 ? this.carouselPos + diff * 0.16 : this.carouselTargetPos;
       }
-
       const detent = Math.round(this.carouselPos);
       if (detent !== this.lastDetentIndex) {
         this.lastDetentIndex = detent;
-        if (typeof soundEngine !== 'undefined') {
-          soundEngine.playCarouselClick();
-        }
+        if (typeof soundEngine !== 'undefined') soundEngine.playCarouselClick();
       }
-
       this.layoutCarouselSlides();
       requestAnimationFrame(tick);
     };
@@ -1054,57 +1015,31 @@ class EditionThreeController {
 
   layoutCarouselSlides() {
     const total = this.slideNodes.length;
-    if (total === 0) return;
+    if (!total) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const cW = Math.min(vw * 0.295, 440), cH = Math.min(vh * 0.74, 660);
+    const sW = Math.min(vw * 0.265, 395), sH = Math.min(vh * 0.665, 590);
+    const sp = Math.min(vw * 0.298, 442);
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    const centerW = Math.min(vw * 0.295, 440);
-    const centerH = Math.min(vh * 0.74, 660);
-    const sideW = Math.min(vw * 0.265, 395);
-    const sideH = Math.min(vh * 0.665, 590);
-    const spacing = Math.min(vw * 0.298, 442);
-
-    for (let idx = 0; idx < total; idx++) {
-      const slide = this.slideNodes[idx];
-
-      let offset = (idx - this.carouselPos) % total;
-      if (offset > total / 2) offset -= total;
-      if (offset < -total / 2) offset += total;
-
-      const absOffset = Math.abs(offset);
-
-      if (absOffset > 2.6) {
-        slide.style.opacity = '0';
-        slide.style.zIndex = '1';
-        continue;
-      }
-
-      const t = Math.min(1, absOffset);
-      const smoothT = t * t * (3 - 2 * t);
-
-      const w = centerW + (sideW - centerW) * smoothT;
-      const h = centerH + (sideH - centerH) * smoothT;
-      const x = offset * spacing;
-
-      let opacity = 1;
-      if (absOffset <= 1) {
-        opacity = 1 - 0.14 * absOffset;
-      } else {
-        opacity = Math.max(0, 0.86 - 0.48 * (absOffset - 1));
-      }
-
-      slide.style.width = `${w.toFixed(1)}px`;
-      slide.style.height = `${h.toFixed(1)}px`;
-      slide.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), -50%, 0)`;
-      slide.style.opacity = opacity.toFixed(3);
-      slide.style.zIndex = String(Math.round(10 - absOffset * 2));
+    for (let i = 0; i < total; i++) {
+      const slide = this.slideNodes[i];
+      let off = (i - this.carouselPos) % total;
+      if (off > total / 2) off -= total;
+      if (off < -total / 2) off += total;
+      const abs = Math.abs(off);
+      if (abs > 2.6) { slide.style.opacity = '0'; slide.style.zIndex = '1'; continue; }
+      const t = Math.min(1, abs), sm = t * t * (3 - 2 * t);
+      const op = abs <= 1 ? 1 - 0.14 * abs : Math.max(0, 0.86 - 0.48 * (abs - 1));
+      slide.style.width = `${(cW + (sW - cW) * sm).toFixed(1)}px`;
+      slide.style.height = `${(cH + (sH - cH) * sm).toFixed(1)}px`;
+      slide.style.transform = `translate3d(calc(-50% + ${(off * sp).toFixed(1)}px), -50%, 0)`;
+      slide.style.opacity = op.toFixed(3);
+      slide.style.zIndex = String(Math.round(10 - abs * 2));
     }
   }
 
   renderPhoneTracklist() {
     let items = this.playlist.map((track, idx) => ({ track, idx }));
-
     if (this.searchQuery) {
       items = items.filter(({ track }) =>
         track.title.toLowerCase().includes(this.searchQuery) ||
@@ -1112,52 +1047,33 @@ class EditionThreeController {
         track.album.toLowerCase().includes(this.searchQuery)
       );
     }
-
-    if (this.sortMode === 1) {
-      items.sort((a, b) => a.track.title.localeCompare(b.track.title));
-    } else if (this.sortMode === 2) {
-      items.sort((a, b) => a.track.durationSec - b.track.durationSec);
-    }
+    if (this.sortMode === 1) items.sort((a, b) => a.track.title.localeCompare(b.track.title));
+    else if (this.sortMode === 2) items.sort((a, b) => a.track.durationSec - b.track.durationSec);
 
     this.tracklistEl.innerHTML = '';
     this.trackRowNodes.clear();
-
     items.forEach(({ track, idx }) => {
       const row = document.createElement('div');
       row.className = 'track-row';
-
       const thumb = document.createElement('div');
       thumb.className = 'track-thumb';
       const img = document.createElement('img');
       img.src = track.cover;
       img.alt = track.title;
-      img.onerror = () => {
-        img.onerror = () => {
-          img.onerror = null;
-          thumb.textContent = String(track.number).padStart(2, '0');
-        };
-        img.src = track.photos[0];
-      };
+      img.onerror = () => { img.onerror = () => { img.onerror = null; thumb.textContent = String(track.number).padStart(2, '0'); }; img.src = track.photos[0]; };
       thumb.appendChild(img);
-
       const pill = document.createElement('div');
       pill.className = 'track-pill';
-      pill.innerHTML = `
-        <span class="track-title">${this.escapeHtml(track.title)}</span>
-        <span class="track-artist">${this.escapeHtml(track.artist)}</span>
-      `;
-
+      pill.innerHTML = `<span class="track-title">${this.escapeHtml(track.title)}</span><span class="track-artist">${this.escapeHtml(track.artist)}</span>`;
       row.appendChild(thumb);
       row.appendChild(pill);
       row.addEventListener('click', () => {
         if (typeof soundEngine !== 'undefined') soundEngine.unlock();
         this.selectSongFromPhone(idx);
       });
-
       this.tracklistEl.appendChild(row);
       this.trackRowNodes.set(idx, row);
     });
-
     this.updateTracklistActiveStates();
   }
 
@@ -1170,47 +1086,27 @@ class EditionThreeController {
   initSyncChannels() {
     if ('BroadcastChannel' in window) {
       this.bc = new BroadcastChannel(`twtns_ed3_${this.roomId}`);
-      this.bc.onmessage = (event) => this.handleIncomingMessage(event.data);
+      this.bc.onmessage = (e) => this.handleIncomingMessage(e.data);
     }
-
     this.loadPeerScript(() => {
       if (typeof window.Peer === 'undefined') return;
       const hostPeerId = `twtns-ed3-host-${this.roomId}`;
-
       if (this.role === 'desktop') {
         this.peer = new window.Peer(hostPeerId);
         this.peer.on('connection', (conn) => {
-          if (this.activePeerConn && this.activePeerConn !== conn) {
-            try { this.activePeerConn.close(); } catch (e) {}
-          }
+          if (this.activePeerConn && this.activePeerConn !== conn) try { this.activePeerConn.close(); } catch (e) {}
           this.activePeerConn = conn;
-          const sendInitial = () => {
+          const sendInit = () => {
             this.setConnectionStatus(true);
             conn.send({
-              type: 'SYNC_STATE',
-              msgId: `desktop_init_${Date.now()}_${++this.msgCounter}`,
-              senderRole: this.role,
-              trackIndex: this.currentTrackIndex,
-              isPlaying: this.isPlaying,
-              elapsedSec: this.getAccurateCurrentTime(),
-              audioTarget: this.audioTarget,
-              isShuffle: this.isShuffle,
-              hasSelectedSong: this.hasSelectedSong
+              type: 'SYNC_STATE', msgId: `desktop_init_${Date.now()}_${++this.msgCounter}`, senderRole: this.role,
+              trackIndex: this.currentTrackIndex, isPlaying: this.isPlaying, elapsedSec: this.getAccurateCurrentTime(),
+              audioTarget: this.audioTarget, isShuffle: this.isShuffle, hasSelectedSong: this.hasSelectedSong
             });
           };
-
-          if (conn.open) {
-            sendInitial();
-          } else {
-            conn.on('open', sendInitial);
-          }
-
-          conn.on('data', (data) => this.handleIncomingMessage(data));
-          conn.on('close', () => {
-            if (this.activePeerConn === conn) {
-              this.setConnectionStatus(false);
-            }
-          });
+          if (conn.open) sendInit(); else conn.on('open', sendInit);
+          conn.on('data', (d) => this.handleIncomingMessage(d));
+          conn.on('close', () => { if (this.activePeerConn === conn) this.setConnectionStatus(false); });
         });
         this.peer.on('error', () => {});
       } else {
@@ -1221,43 +1117,31 @@ class EditionThreeController {
 
   connectPhonePeer(hostPeerId) {
     if (typeof window.Peer === 'undefined') return;
-    if (this.peer && !this.peer.destroyed) {
-      try { this.peer.destroy(); } catch (e) {}
-    }
+    if (this.peer && !this.peer.destroyed) try { this.peer.destroy(); } catch (e) {}
     this.peer = new window.Peer();
     this.peer.on('open', () => {
       const conn = this.peer.connect(hostPeerId, { reliable: true });
-      conn.on('open', () => {
-        this.activePeerConn = conn;
-        this.setConnectionStatus(true);
-      });
-      conn.on('data', (data) => this.handleIncomingMessage(data));
+      conn.on('open', () => { this.activePeerConn = conn; this.setConnectionStatus(true); });
+      conn.on('data', (d) => this.handleIncomingMessage(d));
       conn.on('close', () => {
         if (this.activePeerConn === conn) {
           this.setConnectionStatus(false);
           clearTimeout(this.reconnectTimer);
-          this.reconnectTimer = setTimeout(() => {
-            if (this.role === 'phone' && !this.isConnected) {
-              this.connectPhonePeer(hostPeerId);
-            }
-          }, 2500);
+          this.reconnectTimer = setTimeout(() => { if (this.role === 'phone' && !this.isConnected) this.connectPhonePeer(hostPeerId); }, 2500);
         }
       });
     });
     this.peer.on('error', () => {});
   }
 
-  loadPeerScript(callback) {
-    if (typeof window.Peer !== 'undefined') {
-      callback();
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
-    script.async = true;
-    script.onload = callback;
-    script.onerror = () => {};
-    document.head.appendChild(script);
+  loadPeerScript(cb) {
+    if (typeof window.Peer !== 'undefined') { cb(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+    s.async = true;
+    s.onload = cb;
+    s.onerror = () => {};
+    document.head.appendChild(s);
   }
 
   setConnectionStatus(connected) {
@@ -1268,33 +1152,18 @@ class EditionThreeController {
   }
 
   broadcastState(payload) {
-    const packet = {
-      ...payload,
-      msgId: `${this.role}_${Date.now()}_${++this.msgCounter}`,
-      senderRole: this.role,
-      sentAt: Date.now()
-    };
-    if (this.bc) {
-      this.bc.postMessage(packet);
-    }
-    if (this.activePeerConn && this.activePeerConn.open) {
-      this.activePeerConn.send(packet);
-    }
+    const packet = { ...payload, msgId: `${this.role}_${Date.now()}_${++this.msgCounter}`, senderRole: this.role, sentAt: Date.now() };
+    if (this.bc) this.bc.postMessage(packet);
+    if (this.activePeerConn && this.activePeerConn.open) this.activePeerConn.send(packet);
   }
 
   handleIncomingMessage(msg) {
-    if (!msg || !msg.type) return;
-    if (msg.senderRole && msg.senderRole === this.role) return;
-
+    if (!msg || !msg.type || (msg.senderRole && msg.senderRole === this.role)) return;
     if (msg.msgId) {
       if (this.seenMsgIds.has(msg.msgId)) return;
       this.seenMsgIds.add(msg.msgId);
-      if (this.seenMsgIds.size > 100) {
-        const oldest = this.seenMsgIds.values().next().value;
-        this.seenMsgIds.delete(oldest);
-      }
+      if (this.seenMsgIds.size > 100) this.seenMsgIds.delete(this.seenMsgIds.values().next().value);
     }
-
     if (!this.isConnected) {
       this.isConnected = true;
       this.connDotDesktop.classList.add('is-connected');
@@ -1307,10 +1176,7 @@ class EditionThreeController {
       this.lastTargetSwitchAt = performance.now();
       this.loadTrack(msg.trackIndex, Boolean(msg.isPlaying), false, Number(msg.elapsedSec) || 0);
     } else if (msg.type === 'SET_PLAYING') {
-      if (typeof msg.elapsedSec === 'number') {
-        this.elapsedSec = msg.elapsedSec;
-        this.pendingSeekSec = msg.elapsedSec;
-      }
+      if (typeof msg.elapsedSec === 'number') { this.elapsedSec = msg.elapsedSec; this.pendingSeekSec = msg.elapsedSec; }
       this.setPlaying(Boolean(msg.isPlaying), false);
     } else if (msg.type === 'SEEK') {
       this.seekTo(Number(msg.elapsedSec) || 0, false);
@@ -1319,23 +1185,14 @@ class EditionThreeController {
       if (msg.audioTarget && msg.audioTarget !== this.audioTarget) return;
       if (typeof msg.trackIndex === 'number' && msg.trackIndex !== this.currentTrackIndex) return;
       if (!this.shouldPlayAudioHere() && !this.isScrubbing) {
-        const track = this.playlist[this.currentTrackIndex];
-        this.elapsedSec = Math.max(0, Math.min(track.durationSec, Number(msg.elapsedSec) || 0));
+        this.elapsedSec = Math.max(0, Math.min(this.playlist[this.currentTrackIndex].durationSec, Number(msg.elapsedSec) || 0));
         this.updateScrubberUI();
       }
     } else if (msg.type === 'SET_AUDIO_TARGET') {
-      const nextTarget = msg.audioTarget === 'laptop' ? 'laptop' : 'phone';
-      this.audioTarget = nextTarget;
+      this.audioTarget = msg.audioTarget === 'laptop' ? 'laptop' : 'phone';
       this.lastTargetSwitchAt = performance.now();
-
-      if (typeof msg.elapsedSec === 'number') {
-        this.elapsedSec = msg.elapsedSec;
-        this.pendingSeekSec = msg.elapsedSec;
-      }
-      if (typeof msg.isPlaying === 'boolean') {
-        this.isPlaying = msg.isPlaying;
-      }
-
+      if (typeof msg.elapsedSec === 'number') { this.elapsedSec = msg.elapsedSec; this.pendingSeekSec = msg.elapsedSec; }
+      if (typeof msg.isPlaying === 'boolean') this.isPlaying = msg.isPlaying;
       if (typeof msg.trackIndex === 'number' && msg.trackIndex !== this.currentTrackIndex) {
         this.hasSelectedSong = true;
         this.loadTrack(msg.trackIndex, this.isPlaying, false, this.elapsedSec);
@@ -1350,18 +1207,9 @@ class EditionThreeController {
       if (msg.audioTarget) this.audioTarget = msg.audioTarget;
       if (typeof msg.isShuffle === 'boolean') this.isShuffle = msg.isShuffle;
       this.hasSelectedSong = Boolean(msg.hasSelectedSong || msg.isPlaying || msg.elapsedSec > 0 || msg.trackIndex > 0);
-      const nextTrack = msg.trackIndex || 0;
-      const nextTime = Number(msg.elapsedSec) || 0;
-      const nextPlay = Boolean(msg.isPlaying);
-      if (nextTrack !== this.currentTrackIndex || !this.currentLoadedAudioSrc) {
-        this.loadTrack(nextTrack, nextPlay, false, nextTime);
-      } else {
-        this.elapsedSec = nextTime;
-        this.pendingSeekSec = nextTime;
-        this.isPlaying = nextPlay;
-        this.syncLocalAudioPlayback();
-        this.syncPhonePlayerUI();
-      }
+      const nextIdx = msg.trackIndex || 0, nextT = Number(msg.elapsedSec) || 0, nextPlay = Boolean(msg.isPlaying);
+      if (nextIdx !== this.currentTrackIndex || !this.currentLoadedAudioSrc) this.loadTrack(nextIdx, nextPlay, false, nextT);
+      else { this.elapsedSec = nextT; this.pendingSeekSec = nextT; this.isPlaying = nextPlay; this.syncLocalAudioPlayback(); this.syncPhonePlayerUI(); }
     }
   }
 
@@ -1375,33 +1223,26 @@ class EditionThreeController {
   updateQrHintForUrl(urlStr) {
     if (urlStr.startsWith('file://')) {
       this.qrHint.classList.add('is-warning');
-      this.qrHint.textContent =
-        'LET OP: file:// werkt niet op je gsm. Upload je map naar GitHub Pages (of gebruik VS Code Live Server met je laptop-IP) zodat je gsm de QR-code kan openen.';
+      this.qrHint.textContent = 'LET OP: file:// werkt niet op je gsm. Gebruik je live GitHub Pages URL.';
     } else if (urlStr.includes('127.0.0.1') || urlStr.includes('localhost')) {
       this.qrHint.classList.add('is-warning');
-      this.qrHint.textContent =
-        'LET OP: 127.0.0.1 / localhost verwijst op je gsm naar je gsm zelf. Vervang dat hierboven door je laptop wifi-IP of gebruik je live GitHub Pages URL.';
+      this.qrHint.textContent = 'LET OP: 127.0.0.1 / localhost werkt niet op je gsm. Vervang door je wifi-IP of live GitHub Pages URL.';
     } else {
       this.qrHint.classList.remove('is-warning');
-      this.qrHint.textContent =
-        'Scan deze QR-code met de camera van je gsm: hij opent meteen de Phone View en koppelt live met dit scherm.';
+      this.qrHint.textContent = 'Scan deze QR-code met de camera van je gsm: hij opent meteen de Phone View en koppelt live.';
     }
   }
 
   updateQrModalContent() {
-    const connectUrl = this.buildPhoneConnectUrl();
+    const url = this.buildPhoneConnectUrl();
     this.qrRoomLabel.textContent = `SESSIE CODE: ${this.roomId}`;
-    this.qrUrlInput.value = connectUrl;
-    this.qrSvgContainer.innerHTML = PureQRGenerator.generateSVG(connectUrl);
-    this.updateQrHintForUrl(connectUrl);
+    this.qrUrlInput.value = url;
+    this.qrSvgContainer.innerHTML = PureQRGenerator.generateSVG(url);
+    this.updateQrHintForUrl(url);
   }
 
   escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 }
 
