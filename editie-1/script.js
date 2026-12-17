@@ -55,6 +55,15 @@ class FootstepWalker {
       this.mouse.y = e.clientY;
     });
   }
+    // MOBILE FIX — Tikken om te wandelen
+    window.addEventListener('pointerdown', (e) => {
+      if (window.innerWidth > 768) return;
+      if (e.target.closest('a, button')) return;
+
+      soundEngine.unlock();
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+    });
 
   overlapsStanding(candX, candY, standX, standY) {
     const dx = Math.abs(candX - standX);
