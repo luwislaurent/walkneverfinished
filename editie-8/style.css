@@ -1,24 +1,23 @@
-/* ==========================================================================
-   EDITIE-8/STYLE.CSS — Vormgeving voor EDITIE 8. HET GEDRAG
-   ========================================================================== */
-.ed8-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#000;color:#fff;font-family:Helvetica,Arial,sans-serif}body{overflow-x:hidden} [hidden]{display:none!important} #home{position:absolute;z-index:2;top:10px;left:12px;color:#fff;text-decoration:none;font-size:35px;font-weight:700;letter-spacing:-.09em;line-height:1;white-space:nowrap}#home span{font:400 55px/.7 Gwendolyn,cursive;letter-spacing:-.09em} #view{min-height:100vh;min-height:100dvh;display:flex;justify-content:center;align-items:center;padding:24px 12px}#content{text-align:center;width:100%}#clock{display:block;font-size:clamp(58px,6.1vw,100px);font-weight:700;letter-spacing:-.075em;line-height:.96;font-variant-numeric:tabular-nums}#message,#location{margin:0;font-size:clamp(15px,1.7vw,27px);font-weight:400;letter-spacing:-.045em;line-height:1.12}#view.filled{align-items:flex-start;padding-top:clamp(32px,3.8vh,45px);padding-bottom:30px}#view.filled #content{width:min(35.4vw,calc((100dvh - 220px)*.74));min-width:0}#view.filled #message{margin:4px 0 8px;white-space:nowrap;font-size:clamp(12px,1.7vw,27px)}#photo{margin:0;text-align:left}.frame{width:100%;aspect-ratio:498/673;background:#d6d6d6;position:relative;overflow:hidden}.frame img{display:block;width:100%;height:100%;object-fit:contain;background:#000}.frame #error{position:absolute;inset:0;display:grid;place-items:center;background:#111;text-align:center;padding:10px;font-size:15px}#location{margin-top:14px;overflow-wrap:anywhere} @media(max-width:720px){#home{font-size:25px;top:12px}#home span{font-size:42px}#view.filled{padding-top:76px}#view.filled #content{width:min(92vw,calc((100dvh - 200px)*.74));min-width:min(70vw,280px)}#view.filled #message{white-space:normal;font-size:clamp(13px,3vw,20px)}#location{font-size:17px}#clock{font-size:64px}} 
 
-.ed8-placeholder h1 {
-  font-size: clamp(1.6rem, 3.6vw, 3.6rem);
-  font-weight: 700;
-  letter-spacing: -0.06em;
-  text-transform: uppercase;
-  margin-bottom: 12px;
-}
+/* V2 — uitsluitend de gevulde toestand. De fotorechthoek is het middelpunt. */
+#view.filled{--clock-size:100px;--label-size:28px;--label-line:31.36px;--reserve:310px;align-items:center;padding:0;min-height:100vh;min-height:100dvh}
+#view.filled #content{position:relative;width:min(600px,92vw,calc((100dvh - var(--reserve))*600/810));min-width:0}
+#view.filled #clock{position:absolute;left:50%;bottom:calc(100% + 11px + var(--label-line) + 14px);transform:translateX(-50%);font-size:var(--clock-size);line-height:.96;white-space:nowrap}
+#view.filled #message,#view.filled #location{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:300;font-size:var(--label-size);letter-spacing:-.04em;line-height:var(--label-line);margin:0}
+#view.filled #message{position:absolute;left:50%;bottom:calc(100% + 11px);transform:translateX(-50%);width:max-content;text-align:center;white-space:nowrap}
+#view.filled .frame{aspect-ratio:600/810}
+#view.filled .frame img{object-fit:cover;object-position:center}
+#view.filled #location{position:absolute;top:calc(100% + 10px);left:0;width:100%;text-align:left;overflow-wrap:anywhere}
+@media(max-width:720px){#view.filled{--clock-size:64px;--label-size:clamp(10px,3.15vw,20px);--label-line:1.15em;--reserve:260px}#view.filled #clock{bottom:calc(100% + 11px + clamp(11.5px,3.6225vw,23px) + 14px)}#view.filled #message{max-width:96vw}#view.filled #location{line-height:1.15}}
+@media(max-height:500px){#view.filled{--clock-size:48px;--label-size:14px;--label-line:16px;--reserve:190px}#view.filled #clock{bottom:calc(100% + 41px)}}
 
-.ed8-placeholder p {
-  font-size: 0.85rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.45);
-}
+/* V3: measured composition; only the photo-present state is affected. */
+#view.filled{--u:min(1px,calc((100dvh - 24px)/1030),calc(92vw/601));align-items:flex-start;justify-content:center;padding:calc(65 * var(--u)) 0 24px;min-height:100dvh}
+#view.filled #content{width:calc(599 * var(--u));min-width:0;position:relative;text-align:center}
+#view.filled #clock{position:static;transform:none;width:calc(240 * var(--u));height:calc(67 * var(--u));margin:0 auto calc(14 * var(--u));display:flex;align-items:center;justify-content:center;font-size:calc(100 * var(--u));line-height:1;letter-spacing:-.075em;white-space:nowrap}
+#view.filled #message{position:relative;left:50%;bottom:auto;transform:translateX(-50%);width:calc(601 * var(--u));max-width:none;height:calc(22 * var(--u));margin:0 0 calc(11 * var(--u));font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:300;font-size:calc(28.72 * var(--u));letter-spacing:-.04em;line-height:calc(22 * var(--u));white-space:nowrap;text-align:center;display:flex;align-items:center;justify-content:center}
+#view.filled .frame{width:100%;height:calc(809 * var(--u));aspect-ratio:599/809}
+#view.filled .frame img{object-fit:cover;object-position:center}
+#view.filled #location{position:static;width:100%;margin:calc(10 * var(--u)) 0 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:300;font-size:calc(28 * var(--u));letter-spacing:-.04em;line-height:1.12;text-align:left;overflow-wrap:anywhere}
+@media(max-width:720px){#view.filled{--u:min(1px,calc((100dvh - 100px)/965),calc(92vw/601));padding-top:76px}}
