@@ -188,15 +188,7 @@ class InfiniteWalkCarousel {
         const clickedCard = e.target.closest('.photo-card');
         if (clickedCard) {
           const virtualIdx = Number(clickedCard.dataset.virtualIndex);
-          const dataIdx = Number(clickedCard.dataset.dataIndex);
-          const isCentered = Math.abs(virtualIdx - Math.round(this.currentPos)) === 0;
-
-          if (isCentered) {
-            this.targetPos = virtualIdx;
-            this.openDetail(dataIdx);
-          } else {
-            this.targetPos = virtualIdx;
-          }
+          this.targetPos = virtualIdx;
           return;
         }
       }
