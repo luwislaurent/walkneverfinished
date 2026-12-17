@@ -1,24 +1,90 @@
-/* ==========================================================================
-   EDITIE-6/STYLE.CSS — Vormgeving voor EDITIE 6. DE PLAATS
-   ========================================================================== */
-.ed6-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
+*{box-sizing:border-box}html,body,#map{height:100%;width:100%;margin:0}body{font-family:Helvetica,Arial,sans-serif;background:#e8e8e8;overflow:hidden}#map{background:#e8e7e4}#map .leaflet-control-attribution{font-size:9px}#mapNotice{position:absolute;z-index:850;left:50%;top:14px;transform:translateX(-50%);background:#fff;color:#111;padding:8px 12px;font:700 12px Helvetica,Arial;pointer-events:none;letter-spacing:-.03em}#mapNotice[hidden]{display:none}
+#controls{position:absolute;left:0;top:0;z-index:1000;width:270px;pointer-events:none}#walkHome{width:270px;height:95px;background:#000;color:#fff;text-decoration:none;display:flex;align-items:center;justify-content:center;font:700 35px Helvetica,Arial,sans-serif;letter-spacing:-.09em;pointer-events:auto}.swash{font:55px Gwendolyn,cursive;letter-spacing:-.09em;margin-right:-1px}.swash+*{}
+#sortPanel{margin-top:14px;padding-left:15px;pointer-events:auto}#sortPanel h2{margin:0 0 8px;font:700 35px Helvetica,Arial,sans-serif;letter-spacing:-.09em;color:#000}#modeList{display:flex;flex-direction:column;gap:9px;align-items:flex-start}#modeList .mode{padding:0;border:0;background:none;font:400 35px Helvetica,Arial,sans-serif;letter-spacing:-.09em;line-height:.9;color:#8b8b8b;cursor:pointer}#modeList .mode.active{color:#000}
+.photo-marker{background:none!important;border:0!important}.polaroid{width:98px;height:118px;padding:7px 7px 25px;background:#fff;border:1px solid #e7e3dc;box-shadow:0 2px 3px rgba(0,0,0,.18),0 10px 18px rgba(0,0,0,.14);transform:rotate(var(--tilt));display:block;cursor:pointer;position:relative;transition:box-shadow .18s ease}.polaroid:hover,.polaroid:focus-visible{box-shadow:0 3px 5px rgba(0,0,0,.2),0 12px 20px rgba(0,0,0,.18)}.polaroid img{display:block;width:82px;height:86px;object-fit:cover;background:#151515}.polaroid img.failed{background:#151515}
+#photoDialog{padding:0;border:0;background:transparent}#photoDialog::backdrop{background:rgba(0,0,0,.2)}#close{position:fixed;right:18px;top:18px;border:0;background:#000;color:#fff;width:42px;height:42px;border-radius:21px;font:400 32px/1 Helvetica,Arial;cursor:pointer}#close:hover{opacity:.9}.dialog-polaroid{background:#fff;padding:16px 16px 54px;border:1px solid #e7e3dc;box-shadow:0 8px 18px rgba(0,0,0,.18),0 24px 48px rgba(0,0,0,.16);width:min(420px,82vw);margin:auto;margin-top:12vh}.dialog-frame img{display:block;width:100%;max-height:68vh;object-fit:contain;background:#111}.dialog-polaroid p{margin:14px 2px 0;color:#000;font:400 24px/1.03 Helvetica,Arial,sans-serif;letter-spacing:-.06em}
+@media (max-width:700px){#controls{width:230px}#walkHome{width:230px;height:82px;font-size:30px}.swash{font-size:48px}#sortPanel h2,#modeList .mode{font-size:30px}.polaroid{width:82px;height:100px;padding:6px 6px 20px}.polaroid img{width:68px;height:72px}.dialog-polaroid{width:min(360px,88vw)}}
+/* V6: proportional map prints, compact controls, portrait paper. */
+#controls{width:205px}#walkHome{width:205px;height:68px;font-size:27px}.swash{font-size:43px}#sortPanel{margin-top:10px;padding-left:11px}#sortPanel h2{font-size:27px;margin-bottom:6px}#modeList{gap:7px}#modeList .mode{font-size:27px;line-height:1}
+.photo-marker{overflow:visible!important}.polaroid{position:absolute;left:0;top:0;width:64px;height:94px;padding:4px 4px 13px;border:1px solid #e8e5df;transform-origin:center center;transform:translate(-50%,-50%) scale(var(--photo-scale,1)) rotate(var(--tilt));transition:none;box-shadow:1px 2px 3px #0004,2px 4px 5px #0002}.polaroid img{width:54px;height:75px;object-fit:cover}.polaroid:hover,.polaroid:focus-visible{transform:translate(-50%,-50%) scale(var(--photo-scale,1)) rotate(var(--tilt))}
+@media(max-width:700px){#controls{width:175px}#walkHome{width:175px;height:58px;font-size:23px}.swash{font-size:37px}#sortPanel h2,#modeList .mode{font-size:23px}}
 
-.ed6-placeholder h1 {
-  font-size: clamp(1.6rem, 3.6vw, 3.6rem);
-  font-weight: 700;
-  letter-spacing: -0.06em;
-  text-transform: uppercase;
-  margin-bottom: 12px;
-}
+/* V7: smaller controls, more realistic instant-film prints, lighter rendering */
 
-.ed6-placeholder p {
-  font-size: 0.85rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.45);
-}
+#controls{width:168px}
+#walkHome{width:168px;height:56px;font-size:22px;letter-spacing:-.09em}
+.swash{font-size:36px;margin-right:0}
+#sortPanel{margin-top:10px;padding-left:10px}
+#sortPanel h2{font-size:22px;margin-bottom:8px;letter-spacing:-.09em}
+#modeList{gap:7px}
+#modeList .mode{font-size:22px;line-height:.92;letter-spacing:-.09em}
+.photo-marker{overflow:visible!important}
+.polaroid{position:absolute;left:0;top:0;width:58px;height:82px;padding:4px 4px 16px;background:#fcfcf8;border:1px solid #ebe7df;border-radius:1px;transform-origin:center center;transform:translate(-50%,-50%) scale(var(--photo-scale,1)) rotate(var(--tilt));transition:none;box-shadow:0 1px 1px rgba(0,0,0,.16),0 6px 10px rgba(0,0,0,.12);will-change:transform;contain:layout paint style;backface-visibility:hidden}
+.polaroid img{display:block;width:48px;height:60px;object-fit:cover;background:#151515}
+.polaroid:hover,.polaroid:focus-visible{transform:translate(-50%,-50%) scale(var(--photo-scale,1)) rotate(var(--tilt))}
+.dialog-polaroid{background:#fcfcf8;padding:14px 14px 42px;border:1px solid #ebe7df;box-shadow:0 4px 12px rgba(0,0,0,.12),0 20px 34px rgba(0,0,0,.14);width:min(360px,78vw)}
+.dialog-frame img{background:#111}
+.dialog-polaroid p{font-size:20px;letter-spacing:-.05em;margin-top:12px}
+@media(max-width:700px){#controls{width:148px}#walkHome{width:148px;height:50px;font-size:20px}.swash{font-size:32px}#sortPanel h2,#modeList .mode{font-size:20px}.polaroid{width:52px;height:74px;padding:4px 4px 14px}.polaroid img{width:42px;height:54px}}
+
+/* V8: exact control dimensions, no expensive per-print compositing */
+#controls{width:250px}#walkHome{width:250px;height:65px;font-size:27px;letter-spacing:-.09em}.swash{font-size:43px}#sortPanel{margin-top:0;padding:0 0 0 6px}#sortPanel h2{font:700 22px/1 Helvetica,Arial,sans-serif;letter-spacing:-.09em;margin:0 0 5.5px}#modeList{gap:5.5px}#modeList .mode{font:400 22px/1 Helvetica,Arial,sans-serif;letter-spacing:-.09em;color:#888}#modeList .mode.active{color:#000}.polaroid{will-change:auto;contain:none;backface-visibility:visible;box-shadow:1px 2px 3px #0004}.polaroid:hover,.polaroid:focus-visible{box-shadow:1px 2px 3px #0004}.photo-marker{transform-origin:0 0}.leaflet-tile-container{backface-visibility:hidden}
+
+.prints-zooming .polaroid{transition:transform 250ms cubic-bezier(0,0,.25,1)}
+
+/* V9: experimental dark basemap; photographs and red threads unaffected. */
+html,body,#map{background:#000}.leaflet-tile-pane{filter:grayscale(1) brightness(2.8) contrast(2.2)}
+#sortPanel h2,#modeList .mode.active{color:#fff}#modeList .mode{color:#999}#map .leaflet-control-attribution{background:#000b;color:#aaa}#map .leaflet-control-attribution a{color:#bbb}
+
+/* V10: native dark tiles, no full-screen filters; a single zoomable print layer. */
+.leaflet-tile-pane{filter:none!important}.leaflet-tile-container{backface-visibility:visible}.print-world{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;transform-origin:0 0;pointer-events:none}.leaflet-zoom-anim .print-world{transition:transform 250ms cubic-bezier(0,0,.25,1)}.print-world .polaroid,.print-world .polaroid:hover,.print-world .polaroid:focus-visible{width:58px;height:71px;padding:4px 4px 13px;transform:translate(-50%,-50%) rotate(var(--tilt));transition:none;pointer-events:auto;background:#fff;border:0;box-shadow:1px 2px 3px #0005}.print-world canvas{display:block;width:50px;height:54px;background:#252525;pointer-events:none}#walkHome{border-right:1px solid #444;border-bottom:1px solid #444}
+
+/* V11: native Esri tiles and an in-place photographic close-up. */
+#closeFocus{position:fixed;right:16px;top:16px;z-index:1100;background:#000;color:#fff;border:1px solid #fff;font:28px/1 Helvetica,Arial;padding:5px 10px;cursor:pointer}#closeFocus[hidden]{display:none}
+.print-world .polaroid.focused{z-index:10000;box-shadow:0 2px 6px #0008;overflow:visible}.print-world .focus-image{position:absolute;left:4px;top:4px;width:50px;height:54px;object-fit:cover;opacity:0;pointer-events:none}.print-world .focus-image.ready{opacity:1}.focus-quote{position:absolute;left:4px;right:4px;bottom:2px;font:400 2.8px/1 Helvetica,Arial;color:#111;letter-spacing:-.03em;pointer-events:none;overflow:hidden;max-height:10px}.light-fallback #mapNotice{color:#111}body:has(#map.light-fallback) #sortPanel h2,body:has(#map.light-fallback) #modeList .mode.active{color:#000}
+
+/* V12: native street tiles through zoom 19; filter individual tiles, not the whole map pane. */
+.leaflet-tile-pane{filter:none!important}.leaflet-tile{filter:grayscale(1) invert(1) brightness(.92) contrast(1.12)}
+#map{background:#161616}.print-world canvas{image-rendering:auto}.print-world .focus-image{image-rendering:auto}
+
+
+/* V13: keep V12 map, refine UI and photo viewing */
+#controls{left:16px;top:16px;width:230px}
+#walkHome{width:auto;height:auto;background:transparent;border:0;padding:0;display:block;color:#fff;font:700 35px/1 Helvetica,Arial,sans-serif;letter-spacing:-.09em;text-decoration:none;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.swash{font:55px/0.8 Gwendolyn,cursive;letter-spacing:-.09em;margin-right:-2px}
+#sortPanel{margin-top:14px;padding-left:0;pointer-events:auto}
+#sortPanel h2{font:700 35px/1 Helvetica,Arial,sans-serif;letter-spacing:-.09em;color:#fff;margin:0 0 5.5px;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+#modeList{gap:5.5px}
+#modeList .mode{font:400 22px/1 Helvetica,Arial,sans-serif;letter-spacing:-.09em;color:rgba(255,255,255,.52);text-shadow:0 1px 2px rgba(0,0,0,.35)}
+#modeList .mode.active{color:#fff}
+.print-world .polaroid,.print-world .polaroid:hover,.print-world .polaroid:focus-visible{width:48px;height:61px;padding:3px 3px 11px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+.print-world canvas{width:42px;height:47px}
+#photoDialog{padding:0;border:0;background:transparent}
+#photoDialog::backdrop{background:rgba(0,0,0,.28)}
+#close{position:fixed;right:18px;top:18px;border:0;background:#000;color:#fff;width:40px;height:40px;border-radius:20px;font:400 28px/1 Helvetica,Arial;cursor:pointer;z-index:20}
+.dialog-polaroid{background:#fff;padding:14px 14px 40px;border:1px solid #ece8df;box-shadow:0 10px 30px rgba(0,0,0,.18);width:min(380px,74vw);margin:auto;margin-top:10vh}
+.dialog-frame img{display:block;width:100%;max-height:68vh;object-fit:contain;background:#111}
+.dialog-polaroid p{margin:12px 2px 0;color:#111;font:400 21px/1.04 Helvetica,Arial,sans-serif;letter-spacing:-.05em}
+#closeFocus{display:none!important}
+@media(max-width:700px){#controls{left:12px;top:12px;width:180px}#walkHome{font-size:28px}.swash{font-size:44px}#sortPanel{margin-top:12px}#sortPanel h2{font-size:28px}#modeList .mode{font-size:19px}.dialog-polaroid{width:min(320px,84vw)}}
+
+/* V14: same map and layout; selected print stays anchored. */
+.print-world .focus-image{left:3px;top:3px;width:42px;height:47px;max-width:none;object-fit:cover}
+.print-world .focus-coords{position:absolute;left:2px;right:2px;bottom:3px;color:#111;font:400 3.2px/1 Helvetica,Arial,sans-serif;letter-spacing:-.03em;white-space:nowrap;text-align:center;pointer-events:none}
+
+/* V15: continuous WebGL map camera, native image elements, fixed geographic footprint. */
+.maplibregl-canvas{filter:grayscale(1) invert(1) brightness(.92) contrast(1.12)}
+.photo-world{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;transform-origin:0 0;pointer-events:none;z-index:2;}
+.photo-world .polaroid,.photo-world .polaroid:hover,.photo-world .polaroid:focus-visible{width:48px;height:61px;padding:3px 3px 11px;background:#fff;border:0;box-shadow:0 1px 2px #0005;transform:translate(-50%,-50%) rotate(var(--tilt));pointer-events:auto;transition:none;}
+.photo-world .polaroid img{display:block;width:42px;height:47px;object-fit:cover;background:#252525;pointer-events:none;}
+.photo-world .focused{z-index:10000}.photo-world .focus-coords{position:absolute;left:2px;right:2px;bottom:3px;color:#111;font:400 3.2px/1 Helvetica,Arial,sans-serif;letter-spacing:-.03em;white-space:nowrap;text-align:center;pointer-events:none}
+.threads{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}.threads polyline{fill:none;stroke:#f41414;stroke-width:2;}
+.maplibregl-ctrl-bottom-right{z-index:3}.maplibregl-ctrl-attrib{font-size:10px}
+
+/* V16: viewport clipping, native-size photographs, no giant transformed parent. */
+.photo-world{inset:0;width:100%;height:100%;overflow:hidden;transform:none;}
+.photo-world .polaroid,.photo-world .polaroid:hover,.photo-world .polaroid:focus-visible{left:0;top:0;width:var(--print-width,48px);height:var(--print-height,61px);padding:var(--print-edge,3px) var(--print-edge,3px) var(--print-bottom,11px);transform-origin:center;box-shadow:0 1px 2px #0006;will-change:auto;}
+.photo-world .polaroid[hidden]{display:none!important}
+.photo-world .polaroid img{width:100%;height:100%;object-fit:cover;image-rendering:auto;}
+.photo-world .focus-coords{font-size:var(--coord-size,3.2px);bottom:calc(var(--print-edge,3px)*.8);left:0;right:0;}
+.threads{width:100%;height:100%;overflow:hidden;}.threads polyline{stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.threads .provisional{stroke-dasharray:3 5;opacity:.65}
