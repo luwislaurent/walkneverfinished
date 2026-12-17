@@ -1,7 +1,1 @@
 .stage3-view{background:#000;color:#fff;cursor:ns-resize}.stage3-view.can-click-wall,.stage3-view.corridor-detail-open{cursor:pointer}#corridor-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}.corridor-meta{position:absolute;left:calc(31.5% + 1vw);bottom:8%;width:35%;color:white;font-family:Helvetica,Arial,sans-serif;font-weight:700;font-size:clamp(10px,2.0vw,32px);line-height:1.04;letter-spacing:-.07em;text-transform:uppercase;pointer-events:none;opacity:0;transition:opacity .2s ease;overflow-wrap:anywhere}.corridor-meta.open{opacity:1}#photo-time{font-size:clamp(24px,4.2vw,68px);line-height:.95;letter-spacing:-.08em;margin-bottom:.3vh}#corridor-local-notice{position:absolute;bottom:1%;left:50%;transform:translateX(-50%);font-size:11px;color:#aaa;pointer-events:none;text-align:center;width:90%}
-
-/* MOBILE FIX */
-@media (max-width: 768px) {
-  .corridor-meta { left: 9%; bottom: 8%; width: 82%; font-size: 4vw; line-height: 1.04; }
-  #photo-time { font-size: 10vw; }
-}
