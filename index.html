@@ -11,158 +11,83 @@
   <link rel="stylesheet" href="menu.css" />
 </head>
 <body>
-
-  <!-- =========================================================
-       STARTSCHERM
-       ========================================================= -->
   <section class="landing-screen" id="landing-screen">
     <h1 class="hero-headline">
       <span class="hero-line"><span class="swash-t">T</span>HE<span class="mobile-break"> </span>WALK<span class="mobile-break"> </span>THAT</span>
       <span class="hero-line">NEVER<span class="mobile-break"> </span>STOPS</span>
     </h1>
-
-    <button class="walk-with-me-btn" id="enter-site-btn">
-      <span class="swash-w">W</span>ALK WITH ME
-    </button>
+    <button class="walk-with-me-btn" id="enter-site-btn"><span class="swash-w">W</span>ALK WITH ME</button>
   </section>
-
-  <!-- =========================================================
-       HOME / MENU VIEW (OVERZICHT VAN ALLE 8 EDITIES)
-       ========================================================= -->
   <section class="menu-overlay" id="menu-view">
     <div class="menu-walker-layer" id="menu-walker-layer">
       <div class="mini-shoe-word on-ground" id="menu-shoe-left">WALK</div>
       <div class="mini-shoe-word on-ground" id="menu-shoe-right">WALK</div>
     </div>
-
     <div class="menu-left" id="menu-left">
       <h2 class="menu-stack-title">
         <span class="line"><span class="swash-t">T</span>HE</span>
-        <span class="line">WALK</span>
-        <span class="line">THAT</span>
-        <span class="line">NEVER</span>
-        <span class="line">STOPS</span>
+        <span class="line">WALK</span><span class="line">THAT</span><span class="line">NEVER</span><span class="line">STOPS</span>
       </h2>
     </div>
-
     <div class="menu-right" id="menu-right">
       <div class="menu-walk-arena" id="menu-walk-arena"></div>
-
       <div class="edition-list" id="edition-list">
         <!-- EDITIE 1: DE TEXT -->
         <div class="edition-row" data-index="1">
           <div class="edition-header">EDITIE 1. DE TEXT</div>
-          <div class="edition-preview">
-            <div class="preview-auto-walk" id="preview-auto-walk">
-              <div class="preview-shoe-word on-ground" id="prev-shoe-left">WALK</div>
-              <div class="preview-shoe-word on-ground" id="prev-shoe-right">WALK</div>
-            </div>
-          </div>
+          <div class="edition-preview"><div class="preview-auto-walk" id="preview-auto-walk">
+            <div class="preview-shoe-word on-ground" id="prev-shoe-left">WALK</div>
+            <div class="preview-shoe-word on-ground" id="prev-shoe-right">WALK</div>
+          </div></div>
         </div>
-
         <!-- EDITIE 2: HET BEELD -->
         <div class="edition-row" data-index="2">
           <div class="edition-header">EDITIE 2. HET BEELD</div>
-          <div class="edition-preview">
-            <div class="preview-carousel">
-              <div class="preview-carousel-track">
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-                <div class="preview-outline-card"></div>
-              </div>
-            </div>
-          </div>
+          <div class="edition-preview"><div class="preview-carousel"><div class="preview-carousel-track">
+            <div class="preview-outline-card"></div><div class="preview-outline-card"></div><div class="preview-outline-card"></div><div class="preview-outline-card"></div><div class="preview-outline-card"></div>
+            <div class="preview-outline-card"></div><div class="preview-outline-card"></div><div class="preview-outline-card"></div><div class="preview-outline-card"></div><div class="preview-outline-card"></div>
+          </div></div></div>
         </div>
-
         <!-- EDITIE 3: TWEE SCHERMEN -->
         <div class="edition-row" data-index="3">
           <div class="edition-header">EDITIE 3. TWEE SCHERMEN</div>
-          <div class="edition-preview">
-            <div class="preview-two-screens">
-              <div class="prev-screen-desktop">
-                <div class="prev-screen-player"></div>
-                <div class="prev-screen-cards">
-                  <span></span><span></span><span></span>
-                </div>
-              </div>
-              <div class="prev-screen-link">
-                <span class="prev-pulse-dot"></span>
-              </div>
-              <div class="prev-screen-phone">
-                <div class="prev-phone-map"></div>
-                <div class="prev-phone-bars">
-                  <span></span><span></span><span></span>
-                </div>
-              </div>
-            </div>
-          </div>
+          <div class="edition-preview"><svg class="preview-two-screens-reference" viewBox="0 0 1458 933" xmlns="http://www.w3.org/2000/svg" aria-label="Computer en gsm met bewegende verbinding">
+            <g fill="none" stroke="white" stroke-width="1.8">
+              <rect x="130" y="259" width="715" height="419" rx="76"/>
+              <rect x="149" y="279" width="675" height="380" rx="76"/>
+              <rect x="313" y="725" width="349" height="28" rx="14"/>
+              <rect x="1036" y="259" width="245" height="421" rx="77"/>
+              <rect x="1051" y="272" width="215" height="395" rx="76"/>
+            </g>
+            <path d="M770 493H1085" fill="none" stroke="white" stroke-width="3.5"/>
+            <path d="M752 493L771 482V504Z M1103 493L1084 482V504Z" fill="white"/>
+            <circle class="reference-link-dot" cx="771" cy="493" r="8" fill="white"/>
+          </svg></div>
         </div>
-
         <!-- EDITIE 4: DE HANDELING -->
-        <div class="edition-row" data-index="4">
-          <div class="edition-header">EDITIE 4. DE HANDELING</div>
-          <div class="edition-preview">
-            <canvas class="preview-corridor" id="preview-corridor-canvas"></canvas>
-          </div>
-        </div>
-
-        <!-- EDITIE 5: SCROLL IS TIJD -->
+        <div class="edition-row" data-index="4"><div class="edition-header">EDITIE 4. DE HANDELING</div><div class="edition-preview"><canvas class="preview-corridor" id="preview-corridor-canvas"></canvas></div></div>
+        <!-- EDITIE 5: SCROLL IS TIJD — nieuwe preview, uitsluitend klok -->
         <div class="edition-row" data-index="5">
           <div class="edition-header">EDITIE 5. SCROLL IS TIJD</div>
-          <div class="edition-preview">
-            <div class="preview-time-scroll">
-              <div class="prev-time-horizon"></div>
-              <div class="prev-time-track">
-                <span>00:00</span><span>00:15</span><span>00:30</span><span>00:45</span><span>01:00</span>
-                <span>00:00</span><span>00:15</span><span>00:30</span><span>00:45</span><span>01:00</span>
-              </div>
-            </div>
-          </div>
+          <div class="edition-preview"><div class="preview-clock-only" aria-label="Analoge klok met automatisch bewegende wijzers">
+            <svg viewBox="0 0 1500 900" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <circle cx="750" cy="450" r="265" fill="#000" stroke="#242424" stroke-width="2.5"/>
+              <circle cx="750" cy="450" r="240" fill="none" stroke="#fff" stroke-width="2.5"/>
+              <line class="preview-clock-hour" x1="750" y1="450" x2="750" y2="295" stroke="#fff" stroke-width="2.7"/>
+              <line class="preview-clock-minute" x1="750" y1="450" x2="750" y2="245" stroke="#fff" stroke-width="2.7"/>
+              <circle cx="750" cy="450" r="2.8" fill="#fff"/>
+            </svg>
+          </div></div>
         </div>
-
         <!-- EDITIE 6: DE PLAATS -->
-        <div class="edition-row" data-index="6">
-          <div class="edition-header">EDITIE 6. DE PLAATS</div>
-          <div class="edition-preview">
-            <canvas class="preview-place-canvas" id="preview-place-canvas"></canvas>
-          </div>
-        </div>
-
-        <!-- EDITIE 7: WEGEWANDELD -->
-        <div class="edition-row" data-index="7">
-          <div class="edition-header">EDITIE 7. WEGEWANDELD</div>
-          <div class="edition-preview">
-            <div class="preview-walked-away">
-              <span class="prev-away-word w1">WALK</span>
-              <span class="prev-away-word w2">WALK</span>
-              <span class="prev-away-word w3">WALK</span>
-              <span class="prev-away-word w4">WALK</span>
-            </div>
-          </div>
-        </div>
-
+        <div class="edition-row" data-index="6"><div class="edition-header">EDITIE 6. DE PLAATS</div><div class="edition-preview"><svg class="preview-place-wire" viewBox="0 65 1020 650" xmlns="http://www.w3.org/2000/svg" aria-label="Verbonden polaroidkaders"><line x1="142.0" y1="223.5" x2="308.0" y2="223.5"/><line x1="142.0" y1="223.5" x2="315.0" y2="404.5"/><line x1="142.0" y1="223.5" x2="483.5" y2="333.0"/><line x1="142.0" y1="223.5" x2="474.0" y2="595.5"/><line x1="308.0" y1="223.5" x2="315.0" y2="404.5"/><line x1="270.0" y1="446.5" x2="474.0" y2="595.5"/><line x1="315.0" y1="404.5" x2="483.5" y2="333.0"/><line x1="315.0" y1="404.5" x2="623.0" y2="425.5"/><line x1="315.0" y1="404.5" x2="474.0" y2="595.5"/><line x1="483.5" y1="333.0" x2="623.0" y2="425.5"/><line x1="483.5" y1="333.0" x2="896.0" y2="270.5"/><line x1="585.0" y1="190.5" x2="668.0" y2="381.5"/><line x1="623.0" y1="425.5" x2="668.0" y2="381.5"/><line x1="668.0" y1="381.5" x2="896.0" y2="270.5"/><line x1="668.0" y1="381.5" x2="474.0" y2="595.5"/><line x1="896.0" y1="270.5" x2="474.0" y2="595.5"/><rect x="97" y="153" width="90" height="141"/><rect x="263" y="153" width="90" height="141"/><rect x="225" y="376" width="90" height="141"/><rect x="270" y="334" width="90" height="141"/><rect x="429" y="248" width="109" height="170"/><rect x="540" y="120" width="90" height="141"/><rect x="578" y="355" width="90" height="141"/><rect x="623" y="311" width="90" height="141"/><rect x="851" y="200" width="90" height="141"/><rect x="429" y="525" width="90" height="141"/></svg></div></div>
+        <!-- EDITIE 7: WEGGEWANDELD -->
+        <div class="edition-row" data-index="7"><div class="edition-header">EDITIE 7. WEGGEWANDELD</div><div class="edition-preview"></div></div>
         <!-- EDITIE 8: HET GEDRAG -->
-        <div class="edition-row" data-index="8">
-          <div class="edition-header">EDITIE 8. HET GEDRAG</div>
-          <div class="edition-preview">
-            <div class="preview-behavior">
-              <span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span>
-            </div>
-          </div>
-        </div>
+        <div class="edition-row" data-index="8"><div class="edition-header">EDITIE 8. HET GEDRAG</div><div class="edition-preview"><div class="preview-eight-clock" aria-label="Versnelde klok"><svg id="preview-eight-time" viewBox="0 0 336 128" preserveAspectRatio="xMidYMid meet" role="img" aria-label="12:24"></svg></div></div></div>
       </div>
     </div>
   </section>
-
   <script src="shared/sound-engine.js"></script>
   <script src="menu.js"></script>
 </body>
