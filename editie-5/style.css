@@ -1,24 +1,22 @@
-/* ==========================================================================
-   EDITIE-5/STYLE.CSS — Vormgeving voor EDITIE 5. SCROLL IS TIJD
-   ========================================================================== */
-.ed5-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background:#000;color:#fff;height:100dvh;overflow:hidden;font-weight:700;letter-spacing:-.07em;-webkit-font-smoothing:antialiased}button,input,a{font:inherit;color:inherit;letter-spacing:inherit}button{background:none;border:0;cursor:pointer}a{text-decoration:none}header{height:6.5vh;min-height:44px;display:grid;grid-template-columns:16.2% 20.25% 15% 17% 20.25% 11.3%;border-bottom:1px solid #aaa;font-size:clamp(13px,2.25vw,35px);line-height:1}header>*{border-right:1px solid #aaa;display:flex;align-items:center;justify-content:center;white-space:nowrap}header button:hover,header a:hover{opacity:.7}#home{justify-content:flex-start;padding-left:9px}.swash-w{font-family:Gwendolyn,cursive;font-size:1.65em;line-height:0;letter-spacing:-.10em}header button[aria-pressed=true]{text-decoration:underline;text-underline-offset:5px}.date small{font-size:.38em;letter-spacing:0;margin-left:5px}.timepick input{width:72%;background:#000;border:0;color-scheme:dark;min-width:0}.timepick input::-webkit-calendar-picker-indicator{display:none}.timepick span{display:grid;font-size:.55em;line-height:.75}.timepick span button{line-height:.85}main{display:grid;grid-template-columns:36.45% 63.55%;height:calc(100dvh - max(6.5vh,44px))}.left{border-right:1px solid #aaa;display:flex;flex-direction:column;min-width:0;padding:10px 9px 13px}.clockblock{flex:none}#clock{font-size:clamp(54px,6.1vw,110px);line-height:.87;letter-spacing:-.085em}.datebig{font-size:clamp(16px,2.2vw,34px);line-height:1;margin-left:4px}.moment{flex:1;min-height:0;display:flex;align-items:flex-end;gap:10px;padding:3.5vh 0 6vh}.moment.photo-mode #photo{width:68%;height:100%;position:relative;background:#d7d7d7;box-shadow:0 0 18px #ffffff45;flex-shrink:0}.moment.photo-mode img{width:100%;height:100%;object-fit:cover;display:block}.moment.photo-mode .statement{width:30%;font-size:clamp(10px,1.05vw,16px);line-height:.9;letter-spacing:-.055em}.moment.photo-mode #status{font-size:1.55em;margin-bottom:4px}.statement{font-size:clamp(24px,3.8vw,60px);line-height:.94;overflow-wrap:anywhere;letter-spacing:-.075em}.statement #status{font-size:.7em;margin-bottom:4px}#stats{font-size:clamp(14px,2.17vw,33px);line-height:.98;letter-spacing:-.075em}#stats div{overflow-wrap:anywhere}#photoerror{position:absolute;inset:0;display:grid;place-items:center;color:#111;font-size:14px;letter-spacing:0}#photoerror[hidden],#photo[hidden]{display:none}.right{position:relative;min-width:0;min-height:0}#map{position:absolute;inset:0;background:#ddd;color:#111}.fallback{padding:20px;letter-spacing:0}#routeStatus{position:absolute;top:8px;left:8px;z-index:500;background:#000;color:#fff;padding:6px 8px;font-size:11px;letter-spacing:0;max-width:80%;font-weight:500}.timeline{position:absolute;bottom:0;left:0;right:0;z-index:500;background:#000;color:#fff;padding:5px 12px;border-top:1px solid #aaa}.timeline input{width:100%;accent-color:white;height:12px}.ticks{display:flex;justify-content:space-between;font-size:10px;letter-spacing:0}.pin{background:#000;border:3px solid white;border-radius:50%;box-shadow:0 0 0 2px #000}.leaflet-bottom{bottom:38px}dialog{margin:auto;background:#000;color:#fff;border:1px solid white;padding:25px;max-width:90vw;letter-spacing:-.05em}dialog button{display:block;padding:12px 0;text-align:left}dialog::backdrop{background:#0009}@media(max-width:700px){header{grid-template-columns:1fr 1.2fr .8fr .9fr; height:auto;min-height:70px}header>*{min-height:35px;border-bottom:1px solid #555}.date,.timepick{grid-column:span 2}main{height:calc(100dvh - 70px);grid-template-columns:1fr;grid-template-rows:49% 51%}.left{border-right:0;border-bottom:1px solid #aaa;padding:6px}.moment{padding:8px 0;gap:8px}.moment.photo-mode #photo{width:42%}.moment.photo-mode .statement{width:55%;font-size:12px}#clock{font-size:44px}#stats{font-size:14px}.datebig{font-size:15px}.statement{font-size:23px}}
 
-.ed5-placeholder h1 {
-  font-size: clamp(1.6rem, 3.6vw, 3.6rem);
-  font-weight: 700;
-  letter-spacing: -0.06em;
-  text-transform: uppercase;
-  margin-bottom: 12px;
-}
+/* Approved Figma reference: 1696 × 1113; top bar 75; left panel 690 × 1038. */
+:root{--u:calc(100vw / 1696);--v:calc(100dvh / 1113);--type:min(var(--u),var(--v))}
+body{font-family:Helvetica,'Helvetica Neue',Arial,sans-serif;letter-spacing:-.09em}
+header{height:calc(75 * var(--v));min-height:0;grid-template-columns:283fr 342fr 253fr 286fr 342fr 190fr;font-size:calc(35 * var(--type));letter-spacing:-.09em}
+header>*{min-width:0;padding:0;overflow:hidden;border-right:1px solid #fff;line-height:1}
+header>*:last-child{border-right:0}header{border-bottom:1px solid #fff}
+#home{padding-left:calc(16 * var(--u));justify-content:flex-start}.swash-w{font-size:calc(55 * var(--type));font-weight:400;letter-spacing:-.09em}
+.datearrows{font-size:.55em;line-height:.75;margin-left:.35em}.timepick input{width:3.3em;padding:0;text-align:center}.timepick span{flex:none}
+main{height:calc(1038 * var(--v));grid-template-columns:690fr 1006fr;grid-template-rows:1fr}
+.left{position:relative;padding:0;border-right:1px solid #fff;display:block;min-height:0}
+.clockblock{position:absolute;top:calc(27 * var(--v));left:calc(14 * var(--u));right:0}
+#clock{font-size:calc(100 * var(--type));line-height:.85;letter-spacing:-.04em}
+.datebig{margin:0;font-size:calc(35 * var(--type));line-height:1;letter-spacing:-.09em}.day{font-size:calc(25 * var(--type));line-height:1;letter-spacing:-.09em;margin-top:calc(3 * var(--v))}
+#stats{position:absolute;bottom:calc(21 * var(--v));left:calc(23 * var(--u));right:calc(16 * var(--u));font-size:calc(35 * var(--type));line-height:1;letter-spacing:-.09em;display:grid;gap:calc(7 * var(--v))}#stats div{white-space:nowrap;overflow-wrap:normal}
+.moment{position:absolute;left:calc(16 * var(--u));right:calc(16 * var(--u));top:calc(27 * var(--v) + 145 * var(--type) + 63 * var(--v));bottom:calc(21 * var(--v) + 210 * var(--type) + 35 * var(--v) + 63 * var(--v));padding:0;gap:calc(14 * var(--u));align-items:center}
+.statement{font-size:calc(25 * var(--type));line-height:1;letter-spacing:-.09em;overflow-wrap:normal;width:100%}.statement #status{font-size:inherit;margin:0}.statement #reason{margin-left:calc(65 * var(--u))}
+.moment.photo-mode{align-items:flex-end}.moment.photo-mode #photo{width:calc(360 * var(--u));height:100%;box-shadow:none;background:#d8d8d8}.moment.photo-mode .statement{flex:1;min-width:0;width:auto;font-size:calc(15 * var(--type));line-height:1;letter-spacing:-.09em;font-weight:400}.moment.photo-mode #status{font-size:calc(25 * var(--type));font-weight:700;margin:0 0 calc(3 * var(--v))}.moment.photo-mode #reason{margin:0}.moment.photo-mode img{object-fit:cover;object-position:center center}
+.datearrows{display:grid}.datearrows button{line-height:.75}.datearrows button:hover{opacity:.6}
 
-.ed5-placeholder p {
-  font-size: 0.85rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.45);
-}
+.date-display{position:relative;display:inline-flex;min-width:0}.date-display select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.date-display:focus-within{outline:1px solid white;outline-offset:3px}.datearrows button:disabled{opacity:.25;cursor:default}
